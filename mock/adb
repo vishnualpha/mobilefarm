@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+// Fake adb with a fake scrcpy server, for trying mobilefarm without an Android phone.
+// Video: ffmpeg test pattern. Control messages are decoded and logged to a state file.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const net = require('net');
+const zlib = require('zlib');
+const { spawn } = require('child_process');
+
+const DEVICES = [
+  { serial: 'R5CT10MOCKA1', state: 'device', model: 'SM_S911B', maker: 'samsung', name: 'SM-S911B', release: '15', sdk: '35', size: [1080, 2340] },
+  { serial: 'emulator-5554', state: 'unauthorized', model: 'sdk_gphone64', maker: 'Google', name: 'sdk_gphone64', release: '14', sdk: '34', size: [1080, 2400] },
+];
+let args = process.argv.slice(2);
+let serial = null;
+if (args[0] === '-s') { serial = args[1]; args = args.slice(2); }
+const dev = DEVICES.find((d) => d.serial === serial) || DEVICES[0];
+const tmp = os.tmpdir();
+const statePath = (s) => path.join(tmp, `mobilefarm-mock-android-${s}.json`);
+const readState = (s) => { try { return JSON.parse(fs.readFileSync(statePath(s))); } catch (_) { return { touches: [], keys: [], text: '', shell: [] }; } };
+const writeState = (s, st) => fs.writeFileSync(statePath(s), JSON.stringify(st));
+const log = (entry) => { const st = readState(dev.serial); st.shell = [...st.shell, entry].slice(-50); writeState(dev.serial, st); };
+
+const [cmd, ...rest] = args;
+
+if (cmd === 'version') { console.log('Android Debug Bridge version 1.0.41 (mock)'); process.exit(0); }
+if (cmd === 'devices') {
+  console.log('List of devices attached');
+  for (const d of DEVICES) console.log(`${d.serial}\t${d.state} product:x model:${d.model} device:x transport_id:1`);
+  process.exit(0);
+}
+if (cmd === 'push') { console.log('1 file pushed'); process.exit(0); }
+if (cmd === 'install') { log(`install ${rest.join(' ')}`); setTimeout(() => { console.log('Success'); process.exit(0); }, 500); return; }
+if (cmd === 'exec-out') { process.stdout.write(png(4, 4)); process.exit(0); }
+if (cmd === 'forward') {
+  const pidFile = (p) => path.join(tmp, `mobilefarm-mock-fwd-${p}.pid`);
+  if (rest[0] === '--remove') {
+    const port = rest[1].split(':')[1];
+    try { process.kill(Number(fs.readFileSync(pidFile(port), 'utf8'))); } catch (_) { /* gone */ }
+    process.exit(0);
+  }
+  const port = rest[0].split(':')[1];
+  const child = spawn(process.execPath, [__filename, '__scrcpy', dev.serial, port], { detached: true, stdio: 'ignore' });
+  fs.writeFileSync(pidFile(port), String(child.pid));
+  child.unref();
+  setTimeout(() => process.exit(0), 200);
+  return;
+}
+if (cmd === '__scrcpy') { fakeScrcpy(rest[0], Number(rest[1])); return; }
+if (cmd === 'shell') {
+  const line = rest.join(' ');
+  if (line.startsWith('getprop')) {
+    const k = line.split(' ')[1];
+    const map = { 'ro.product.manufacturer': dev.maker, 'ro.product.model': dev.name, 'ro.build.version.release': dev.release, 'ro.build.version.sdk': dev.sdk };
+    console.log(map[k] || ''); process.exit(0);
+  }
+  if (line === 'wm size') { console.log(`Physical size: ${dev.size[0]}x${dev.size[1]}`); process.exit(0); }
+  if (line.startsWith('pm list packages')) { console.log('package:com.example.shop\npackage:com.whatsapp'); process.exit(0); }
+  if (line.includes('app_process')) { setInterval(() => {}, 1 << 30); return; } // scrcpy server "runs"
+  log(line); process.exit(0);
+}
+console.error(`mock adb: unsupported ${args.join(' ')}`); process.exit(1);
+
+function png(w, h) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([len, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h, 0x80); for (let y = 0; y < h; y++) raw[y * (w * 3 + 1)] = 0;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+function fakeScrcpy(s, port) {
+  const W = 540; const H = 1170;
+  let conn = 0;
+  const server = net.createServer((sock) => {
+    conn++;
+    if (conn === 1) videoSocket(sock); else controlSocket(sock);
+  });
+  server.listen(port, '127.0.0.1');
+
+  function videoSocket(sock) {
+    const meta = Buffer.alloc(1 + 64 + 12);
+    meta[0] = 0; // dummy byte
+    meta.write('Mock Galaxy', 1);
+    meta.writeUInt32BE(0x68323634, 65); meta.writeUInt32BE(W, 69); meta.writeUInt32BE(H, 73);
+    sock.write(meta);
+    const ff = spawn('ffmpeg', ['-loglevel', 'error', '-re', '-f', 'lavfi', '-i', `testsrc2=size=${W}x${H}:rate=30`,
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-profile:v', 'baseline', '-g', '60',
+      '-x264-params', 'aud=1', '-f', 'h264', 'pipe:1'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    let buf = Buffer.alloc(0);
+    const AUD = Buffer.from([0, 0, 0, 1, 9]);
+    const t0 = Date.now();
+    let sentConfig = false;
+    const packet = (flags, payload) => {
+      const h = Buffer.alloc(12);
+      h.writeBigUInt64BE(flags | BigInt((Date.now() - t0) * 1000), 0);
+      h.writeUInt32BE(payload.length, 8);
+      sock.write(Buffer.concat([h, payload]));
+    };
+    ff.stdout.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      let next;
+      while ((next = buf.indexOf(AUD, 1)) > 0) {
+        const au = buf.subarray(0, next); buf = buf.subarray(next);
+        const nals = splitNals(au);
+        const cfg = nals.filter((n) => [7, 8].includes(n[4] & 0x1f));
+        const rest = nals.filter((n) => ![7, 8, 9].includes(n[4] & 0x1f));
+        const key = rest.some((n) => (n[4] & 0x1f) === 5);
+        if (cfg.length && (!sentConfig || key)) { packet(1n << 63n, Buffer.concat(cfg)); sentConfig = true; }
+        packet(key ? 1n << 62n : 0n, Buffer.concat(rest));
+      }
+    });
+    sock.on('close', () => { ff.kill(); process.exit(0); });
+    sock.on('error', () => {});
+  }
+
+  function controlSocket(sock) {
+    let buf = Buffer.alloc(0);
+    sock.on('data', (d) => {
+      buf = Buffer.concat([buf, d]);
+      for (;;) {
+        if (!buf.length) break;
+        const t = buf[0]; let len = 0;
+        if (t === 2) len = 32; else if (t === 0) len = 14; else if (t === 1) { if (buf.length < 5) break; len = 5 + buf.readUInt32BE(1); } else { buf = Buffer.alloc(0); break; }
+        if (buf.length < len) break;
+        const m = buf.subarray(0, len); buf = buf.subarray(len);
+        const st = readState(s);
+        if (t === 2) st.touches = [...st.touches, { action: m[1], x: m.readInt32BE(10), y: m.readInt32BE(14), w: m.readUInt16BE(18), h: m.readUInt16BE(20) }].slice(-40);
+        if (t === 0 && m[1] === 0) st.keys = [...st.keys, m.readInt32BE(2)].slice(-20);
+        if (t === 1) st.text += m.subarray(5).toString();
+        writeState(s, st);
+      }
+    });
+    sock.on('error', () => {});
+  }
+}
+
+function splitNals(au) {
+  // Handles both 3- and 4-byte start codes; each NAL is returned with a 4-byte start code
+  const starts = [];
+  for (let i = 0; i + 2 < au.length; i++) {
+    if (au[i] === 0 && au[i + 1] === 0 && au[i + 2] === 1) { starts.push(i + 3); i += 2; }
+  }
+  return starts.map((st, k) => {
+    let end = k + 1 < starts.length ? starts[k + 1] - 3 : au.length;
+    if (end > st && au[end - 1] === 0) end--; // drop the leading zero of a 4-byte code
+    return Buffer.concat([Buffer.from([0, 0, 0, 1]), au.subarray(st, end)]);
+  });
+}

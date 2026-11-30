@@ -1,0 +1,45 @@
+{
+  "name": "mobilefarm",
+  "version": "0.1.0",
+  "description": "Self-hosted real-device cloud for iOS and Android: live control, Appium automation, test history. Open-source BrowserStack/LambdaTest alternative.",
+  "main": "mobilefarm.js",
+  "scripts": {
+    "start": "node mobilefarm.js start",
+    "hub": "node mobilefarm.js hub",
+    "agent": "node mobilefarm.js agent",
+    "add-agent": "node mobilefarm.js add-agent",
+    "revoke-agent": "node mobilefarm.js revoke-agent",
+    "mock": "SKIP_TUNNEL_CHECK=1 IOS_BIN=./mock/ios SCREEN_HELPER=./mock/ios-screen ADB_BIN=./mock/adb DATA_DIR=./data-mock node mobilefarm.js start",
+    "build:screen": "node scripts/build-screen.js",
+    "postinstall": "node scripts/build-screen.js --quiet"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "selfsigned": "^2.4.1",
+    "ws": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "jpeg-js": "^0.4.4"
+  },
+  "bin": {
+    "mobilefarm": "mobilefarm.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vishnualpha/mobilefarm"
+  },
+  "keywords": [
+    "device-farm",
+    "ios",
+    "android",
+    "appium",
+    "stf",
+    "browserstack-alternative",
+    "mobile-testing"
+  ]
+}

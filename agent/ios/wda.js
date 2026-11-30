@@ -1,0 +1,129 @@
+// Minimal WebDriverAgent client (appium/WebDriverAgent)
+class Wda {
+  constructor(baseUrl) {
+    this.base = baseUrl.replace(/\/$/, '');
+    this.sessionId = null;
+    this.size = null; // logical points
+  }
+
+  async req(method, path, body, timeoutMs = 20000) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(this.base + path, {
+        method,
+        headers: body ? { 'content-type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`WDA ${method} ${path} -> ${res.status} ${JSON.stringify(json).slice(0, 300)}`);
+      return json.value !== undefined ? json.value : json;
+    } finally { clearTimeout(t); }
+  }
+
+  status() { return this.req('GET', '/status', null, 3000); }
+
+  async ensureSession() {
+    if (this.sessionId) return this.sessionId;
+    const v = await this.req('POST', '/session', { capabilities: { alwaysMatch: {}, firstMatch: [{}] } });
+    this.sessionId = v.sessionId || (v.capabilities && v.capabilities.sessionId);
+    if (!this.sessionId) {
+      const st = await this.status();
+      this.sessionId = st.sessionId;
+    }
+    return this.sessionId;
+  }
+
+  async s(method, path, body) {
+    await this.ensureSession();
+    try {
+      return await this.req(method, `/session/${this.sessionId}${path}`, body);
+    } catch (e) {
+      // Session can die if WDA restarts; retry once with a fresh one
+      if (/invalid session|404/i.test(e.message)) {
+        this.sessionId = null;
+        await this.ensureSession();
+        return this.req(method, `/session/${this.sessionId}${path}`, body);
+      }
+      throw e;
+    }
+  }
+
+  async windowSize() {
+    this.size = await this.s('GET', '/window/size');
+    return this.size;
+  }
+
+  setStreamSettings({ fps, quality, scale }) {
+    return this.s('POST', '/appium/settings', {
+      settings: { mjpegServerFramerate: fps, mjpegServerScreenshotQuality: quality, mjpegScalingFactor: scale },
+    });
+  }
+
+  // nx, ny are 0..1 fractions of the screen
+  toPoints(nx, ny) {
+    const { width, height } = this.size;
+    return { x: Math.round(nx * width), y: Math.round(ny * height) };
+  }
+
+  pointer(steps) {
+    return this.s('POST', '/actions', {
+      actions: [{ type: 'pointer', id: 'finger1', parameters: { pointerType: 'touch' }, actions: steps }],
+    });
+  }
+
+  // Fast path: WDA's direct tap is noticeably quicker than W3C actions. Falls back if unsupported.
+  async tap(nx, ny) {
+    const p = this.toPoints(nx, ny);
+    for (const route of this.tapRoute ? [this.tapRoute] : ['/wda/tap', '/wda/tap/0']) {
+      try {
+        await this.s('POST', route, { x: p.x, y: p.y });
+        this.tapRoute = route;
+        return;
+      } catch (e) {
+        if (this.tapRoute) { this.tapRoute = null; break; }
+      }
+    }
+    this.tapRoute = null;
+    return this.pointer([
+      { type: 'pointerMove', duration: 0, x: p.x, y: p.y },
+      { type: 'pointerDown', button: 0 },
+      { type: 'pause', duration: 50 },
+      { type: 'pointerUp', button: 0 },
+    ]);
+  }
+
+  longPress(nx, ny, ms = 800) {
+    const p = this.toPoints(nx, ny);
+    return this.pointer([
+      { type: 'pointerMove', duration: 0, x: p.x, y: p.y },
+      { type: 'pointerDown', button: 0 },
+      { type: 'pause', duration: ms },
+      { type: 'pointerUp', button: 0 },
+    ]);
+  }
+
+  // path: [{x,y,t}] normalized points with ms timestamps from the browser
+  swipe(path) {
+    const pts = path.map((p) => ({ ...this.toPoints(p.x, p.y), t: p.t }));
+    const steps = [{ type: 'pointerMove', duration: 0, x: pts[0].x, y: pts[0].y }, { type: 'pointerDown', button: 0 }];
+    for (let i = 1; i < pts.length; i++) {
+      const duration = Math.max(10, Math.min(1000, pts[i].t - pts[i - 1].t));
+      steps.push({ type: 'pointerMove', duration, x: pts[i].x, y: pts[i].y });
+    }
+    steps.push({ type: 'pointerUp', button: 0 });
+    return this.pointer(steps);
+  }
+
+  type(text) { return this.s('POST', '/wda/keys', { value: [...text] }); }
+  home() { return this.req('POST', '/wda/homescreen'); }
+  lock() { return this.req('POST', '/wda/lock'); }
+  unlock() { return this.req('POST', '/wda/unlock'); }
+  pressButton(name) { return this.s('POST', '/wda/pressButton', { name }); }
+  launch(bundleId) { return this.s('POST', '/wda/apps/launch', { bundleId }); }
+  screenshot() { return this.req('GET', '/screenshot', null, 30000); } // base64 PNG
+  rotate(orientation) { return this.s('POST', '/orientation', { orientation }); }
+}
+
+module.exports = Wda;

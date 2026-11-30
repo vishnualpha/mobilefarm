@@ -1,0 +1,7 @@
+node_modules/
+bin/
+wda-signing/
+data/
+devimages/
+.DS_Store
+data-mock/

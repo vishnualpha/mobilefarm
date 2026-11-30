@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+// Fake go-ios CLI + fake WebDriverAgent for trying ios-stf without a real iPhone.
+// Run: IOS_BIN=./mock/ios npm start
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const jpeg = require('jpeg-js');
+
+const DEVICES = [
+  { Udid: '00008110-MOCK0000000001', DeviceName: "Vishnu's iPhone 15", ProductType: 'iPhone15,4', ProductName: 'iPhone OS', ProductVersion: '18.1' },
+  { Udid: '00008030-MOCK0000000002', DeviceName: 'Test iPhone 12', ProductType: 'iPhone13,2', ProductName: 'iPhone OS', ProductVersion: '17.5' },
+];
+const W = 390; const H = 844; // points
+const args = process.argv.slice(2);
+const flag = (n) => (args.find((a) => a.startsWith(`--${n}=`)) || '').split('=').slice(1).join('=');
+const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
+const stateFile = (udid) => path.join(os.tmpdir(), `ios-stf-mock-${udid}.json`);
+const readState = (udid) => { try { return JSON.parse(fs.readFileSync(stateFile(udid))); } catch (_) { return { touches: [], page: 0, typed: '', locked: false, app: null }; } };
+const writeState = (udid, s) => fs.writeFileSync(stateFile(udid), JSON.stringify(s));
+
+const cmd = args[0];
+if (cmd === 'version') out({ version: 'mock' });
+else if (cmd === 'list') out({ deviceList: args.includes('--details') ? DEVICES : DEVICES.map((d) => d.Udid) });
+else if (cmd === 'info') out(DEVICES.find((d) => d.Udid === flag('udid')) || {});
+else if (cmd === 'apps') out([{ CFBundleIdentifier: 'com.apple.Preferences', CFBundleDisplayName: 'Settings', CFBundleShortVersionString: '1.0' }, { CFBundleIdentifier: 'com.example.demo', CFBundleDisplayName: 'Demo', CFBundleShortVersionString: '2.3' }]);
+else if (cmd === 'image') out({ msg: 'mounted' });
+else if (cmd === 'install') { setTimeout(() => out({ msg: 'installed', path: flag('path') }), 800); }
+else if (cmd === 'runwda') { console.error(JSON.stringify({ msg: 'mock WDA running' })); setInterval(() => {}, 1 << 30); }
+else if (cmd === 'forward') {
+  const udid = flag('udid');
+  const [hostPort, devicePort] = args.filter((a) => /^\d+$/.test(a)).map(Number);
+  if (devicePort === 9100) mjpeg(udid, hostPort); else wda(udid, hostPort);
+} else { console.error(`mock ios: unsupported ${args.join(' ')}`); process.exit(1); }
+
+function wda(udid, port) {
+  const sid = `mock-${udid.slice(-4)}`;
+  let orientation = 'PORTRAIT';
+  http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      const j = body ? JSON.parse(body) : {};
+      const s = readState(udid);
+      const send = (value) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ value, sessionId: sid })); };
+      const u = req.url;
+      if (u === '/status') return send({ ready: true, state: 'success' });
+      if (u === '/session' && req.method === 'POST') return send({ sessionId: sid, capabilities: {} });
+      if (u.endsWith('/window/size')) return send(orientation === 'PORTRAIT' ? { width: W, height: H } : { width: H, height: W });
+      if (u.endsWith('/actions')) {
+        const acts = j.actions[0].actions.filter((a) => a.type === 'pointerMove');
+        const a = acts[0]; const b = acts[acts.length - 1];
+        if (acts.length > 1 && Math.abs(b.x - a.x) > 40) s.page += b.x < a.x ? 1 : -1;
+        s.touches = acts.map((p) => [p.x / W, p.y / H]).slice(-30);
+        s.lastTouch = Date.now();
+        writeState(udid, s);
+        return send(null);
+      }
+      if (u.endsWith('/wda/keys')) { s.typed = (s.typed + j.value.join('')).replace(/.\x08/g, '').slice(-40); writeState(udid, s); return send(null); }
+      if (u.endsWith('/wda/homescreen')) { s.page = 0; s.app = null; writeState(udid, s); return send(null); }
+      if (u.endsWith('/wda/lock')) { s.locked = true; writeState(udid, s); return send(null); }
+      if (u.endsWith('/wda/unlock')) { s.locked = false; writeState(udid, s); return send(null); }
+      if (u.endsWith('/wda/apps/launch')) { s.app = j.bundleId; writeState(udid, s); return send(null); }
+      if (u.endsWith('/orientation')) { orientation = j.orientation; return send(null); }
+      if (u === '/screenshot') return send(Buffer.from(frame(udid, 0.5)).toString('base64'));
+      return send(null); // settings, pressButton, etc.
+    });
+  }).listen(port, '127.0.0.1');
+}
+
+function frame(udid, scale = 0.5) {
+  const w = Math.round(W * scale); const h = Math.round(H * scale);
+  const s = readState(udid);
+  const data = Buffer.alloc(w * h * 4);
+  const t = Date.now() / 1000;
+  const hue = (udid.charCodeAt(udid.length - 1) % 2) ? [40, 90, 200] : [160, 60, 140];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const k = y / h;
+      let r = hue[0] * (1 - k) + 20 * k; let g = hue[1] * (1 - k) + 20 * k; let b = hue[2] * (1 - k) + 40 * k;
+      if (s.locked) { r = g = b = 12; }
+      // status bar progress (shows the stream is live)
+      if (y < 6 && x < ((t % 10) / 10) * w) { r = g = b = 240; }
+      // app icon grid, shifts with swipe "page"
+      if (!s.locked && !s.app) {
+        const gx = (x / w) * 4 + s.page * 4; const gy = ((y - 30) / h) * 7;
+        const fx = gx - Math.floor(gx); const fy = gy - Math.floor(gy);
+        if (y > 30 && gy < 6 && fx > 0.18 && fx < 0.82 && fy > 0.15 && fy < 0.7) {
+          const n = Math.abs(Math.floor(gx) * 7 + Math.floor(gy) * 3);
+          r = 80 + (n * 47) % 175; g = 80 + (n * 91) % 175; b = 80 + (n * 23) % 175;
+        }
+      }
+      if (s.app) { r = 245; g = 245; b = 247; }
+      // typed characters as small bars
+      if (!s.locked && y > h - 40 && y < h - 28 && x > 10 && x < 10 + s.typed.length * 4 && (x - 10) % 4 < 3) { r = 255; g = 255; b = 255; }
+      data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+    }
+  }
+  // touch trail
+  const age = Date.now() - (s.lastTouch || 0);
+  if (age < 1500) {
+    for (const [tx, ty] of s.touches) {
+      const cx = tx * w; const cy = ty * h;
+      for (let y = Math.max(0, Math.floor(cy - 8)); y < Math.min(h, cy + 8); y++) {
+        for (let x = Math.max(0, Math.floor(cx - 8)); x < Math.min(w, cx + 8); x++) {
+          if ((x - cx) ** 2 + (y - cy) ** 2 < 64) { const i = (y * w + x) * 4; data[i] = 255; data[i + 1] = 210; data[i + 2] = 60; }
+        }
+      }
+    }
+  }
+  return jpeg.encode({ data, width: w, height: h }, 70).data;
+}
+
+function mjpeg(udid, port) {
+  http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'multipart/x-mixed-replace; boundary=--BoundaryString' });
+    const iv = setInterval(() => {
+      const img = frame(udid);
+      res.write(`--BoundaryString\r\nContent-type: image/jpeg\r\nContent-Length: ${img.length}\r\n\r\n`);
+      res.write(img); res.write('\r\n\r\n');
+    }, 100);
+    req.on('close', () => clearInterval(iv));
+  }).listen(port, '127.0.0.1');
+}

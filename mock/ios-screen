@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+// Stand-in for bin/ios-screen using ffmpeg's test pattern. Same stdout framing.
+// Run: SCREEN_HELPER=./mock/ios-screen npm run mock
+const { spawn } = require('child_process');
+
+const ff = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-re',
+  '-f', 'lavfi', '-i', 'testsrc2=size=390x844:rate=30',
+  '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-profile:v', 'baseline',
+  '-g', '30', '-x264-params', 'aud=1', '-f', 'h264', 'pipe:1'], { stdio: ['ignore', 'pipe', 'inherit'] });
+
+let buf = Buffer.alloc(0);
+const t0 = Date.now();
+const AUD = Buffer.from([0, 0, 0, 1, 9]);
+
+function emit(au) {
+  let key = false;
+  for (let i = 0; i + 4 < au.length; i++) {
+    if (au[i] === 0 && au[i + 1] === 0 && au[i + 2] === 1 && (au[i + 3] & 0x1f) === 5) { key = true; break; }
+  }
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(9 + au.length, 0);
+  head[4] = key ? 1 : 0;
+  head.writeBigUInt64BE(BigInt((Date.now() - t0) * 1000), 5);
+  process.stdout.write(Buffer.concat([head, au]));
+}
+
+ff.stdout.on('data', (d) => {
+  buf = Buffer.concat([buf, d]);
+  let next;
+  while ((next = buf.indexOf(AUD, 1)) > 0) {
+    emit(buf.subarray(0, next));
+    buf = buf.subarray(next);
+  }
+});
+process.stdin.resume(); // "k" requests ignored: test stream has a keyframe every second
+process.stdin.on('end', () => { ff.kill(); process.exit(0); });
+process.on('SIGTERM', () => { ff.kill(); process.exit(0); });
+console.error('ios-screen: mock capturing test pattern');

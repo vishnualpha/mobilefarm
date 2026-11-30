@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mobilefarm</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="dot"></span> mobilefarm</div>
+    <div class="me">
+      <span id="conn" class="conn off">offline</span>
+      <button id="whoami" class="ghost"></button>
+    </div>
+  </header>
+
+  <main>
+    <aside>
+      <div class="filters">
+        <button class="chip active" data-filter="all">All</button>
+        <button class="chip" data-filter="ios">iOS</button>
+        <button class="chip" data-filter="android">Android</button>
+      </div>
+      <h2>Devices <span id="count" class="muted"></span></h2>
+      <ul id="devices"></ul>
+      <p id="empty" class="muted small">No devices yet. Plug a phone into any machine running a mobilefarm agent.</p>
+    </aside>
+
+    <section id="detail" class="hidden">
+      <div class="stage">
+        <div class="phone" id="phone">
+          <canvas id="video" class="screen-el" tabindex="0"></canvas>
+          <div id="overlay" class="overlay"></div>
+          <div id="ripple-layer"></div>
+        </div>
+        <p class="muted small hint"><span id="hint"></span> <span id="stats" class="stats"></span></p>
+      </div>
+
+      <div class="panel">
+        <div class="title">
+          <h1 id="d-name"></h1>
+          <div class="muted small" id="d-meta"></div>
+        </div>
+
+        <div id="booking" class="card"></div>
+
+        <div class="card controls" id="controls">
+          <h3>Buttons</h3>
+          <div class="grid" id="keys"></div>
+
+          <h3>Keyboard</h3>
+          <form id="type-form" class="row">
+            <input id="type-input" placeholder="Type text to send…" autocomplete="off">
+            <button>Send</button>
+          </form>
+          <p class="muted small">Or click the screen and type straight on your keyboard.</p>
+
+          <h3>Apps</h3>
+          <div class="row">
+            <input id="app-id" placeholder="Bundle ID / package name" list="app-list">
+            <datalist id="app-list"></datalist>
+            <button id="launch">Launch</button>
+          </div>
+          <div class="row">
+            <label class="file">
+              <input type="file" id="pkg" accept=".ipa,.apk">
+              <span id="pkg-label">Install app…</span>
+            </label>
+            <button id="shot" class="ghost">Screenshot</button>
+          </div>
+          <div id="progress" class="muted small"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="welcome">
+      <div>
+        <h1>Pick a device</h1>
+        <p class="muted">Anyone can watch a screen. Take a device to control it.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

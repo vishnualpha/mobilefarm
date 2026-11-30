@@ -1,0 +1,10 @@
+mobilefarm bundles third-party software:
+
+vendor/scrcpy-server — scrcpy server v3.3.4
+  Copyright (C) 2018 Genymobile
+  Copyright (C) 2018-2025 Romain Vimont
+  Licensed under the Apache License, Version 2.0
+  https://github.com/Genymobile/scrcpy
+  http://www.apache.org/licenses/LICENSE-2.0
+
+Used at runtime (not bundled): go-ios (MIT), Appium WebDriverAgent (BSD-3-Clause, downloaded by setup-wda.sh).
