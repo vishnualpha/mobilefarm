@@ -1,0 +1,66 @@
+/* mobilefarm design tokens. See DESIGN.md. Components in style.css use only these. */
+@font-face { font-family: "Plex Sans"; font-weight: 400; font-display: swap; src: url("fonts/plex-sans-400.woff2") format("woff2"); }
+@font-face { font-family: "Plex Sans"; font-weight: 500; font-display: swap; src: url("fonts/plex-sans-500.woff2") format("woff2"); }
+@font-face { font-family: "Plex Sans"; font-weight: 600; font-display: swap; src: url("fonts/plex-sans-600.woff2") format("woff2"); }
+@font-face { font-family: "Plex Sans Condensed"; font-weight: 600; font-display: swap; src: url("fonts/plex-sans-condensed-600.woff2") format("woff2"); }
+
+:root {
+  /* type */
+  --font-ui: "Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Plex Sans Condensed", "Plex Sans", system-ui, sans-serif;
+  --text-xs: 12px; --text-sm: 13px; --text-md: 14px; --text-lg: 16px; --text-xl: 20px; --text-2xl: 30px;
+
+  /* space (4px base) */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px;
+
+  /* shape: small for controls, medium for groups, large only for the mat */
+  --r-sm: 6px; --r-md: 10px; --r-lg: 18px;
+  --control-h: 34px;
+
+  /* the mat is a physical object: same colour in both themes */
+  --mat: #27424f;
+  --mat-line: rgba(255, 255, 255, .06);
+  --mat-line-strong: rgba(255, 255, 255, .11);
+  --mat-ink: #dfe8ec;
+  --mat-ink-2: #9fb4bd;
+  --bezel: #08090a;
+
+  /* light theme */
+  --bench: #eceef1;
+  --surface: #ffffff;
+  --sunken: #e2e5e9;
+  --ink: #14171b;
+  --ink-2: #4d5661;
+  --ink-3: #737c88;
+  --line: #d3d8de;
+  --accent: #2b3fd6;
+  --accent-ink: #ffffff;
+  --accent-soft: #e5e8fb;
+  --ok: #1a8f4e;
+  --warn: #b86f06;
+  --bad: #cc3129;
+  --bad-soft: #fbe7e5;
+  --shadow-pop: 0 12px 32px -8px rgba(20, 23, 27, .28);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bench: #131518; --surface: #1b1e23; --sunken: #0e1012;
+  --ink: #eceef1; --ink-2: #a9b1bb; --ink-3: #7f8893; --line: #2d3239;
+  --accent: #8c9bff; --accent-ink: #0d1030; --accent-soft: #232848;
+  --ok: #4cc985; --warn: #e9a53c; --bad: #f0655d; --bad-soft: #3a1c1a;
+  --mat: #1c313b;
+  --shadow-pop: 0 12px 32px -8px rgba(0, 0, 0, .7);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bench: #131518; --surface: #1b1e23; --sunken: #0e1012;
+    --ink: #eceef1; --ink-2: #a9b1bb; --ink-3: #7f8893; --line: #2d3239;
+    --accent: #8c9bff; --accent-ink: #0d1030; --accent-soft: #232848;
+    --ok: #4cc985; --warn: #e9a53c; --bad: #f0655d; --bad-soft: #3a1c1a;
+    --mat: #1c313b;
+    --shadow-pop: 0 12px 32px -8px rgba(0, 0, 0, .7);
+    color-scheme: dark;
+  }
+}

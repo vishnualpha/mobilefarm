@@ -107,6 +107,10 @@ Keep `data/` private: it holds the TLS key, token hashes and the data key.
 
 Later: multi-touch, iOS H.264 on Linux hosts, app library, device reservations.
 
+## Design
+
+The dashboard follows a small design system (tokens, components, wording rules) described in [DESIGN.md](DESIGN.md). Light and dark themes are built in.
+
 ## Credits
 
 Built on [go-ios](https://github.com/danielpaulus/go-ios) (MIT), [Appium WebDriverAgent](https://github.com/appium/WebDriverAgent) (BSD) and [scrcpy](https://github.com/Genymobile/scrcpy) (Apache 2.0, server binary bundled in `vendor/`, see `NOTICE`). Inspired by [OpenSTF / DeviceFarmer](https://github.com/DeviceFarmer/stf).

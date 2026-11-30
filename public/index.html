@@ -4,85 +4,108 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>mobilefarm</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232b3fd6' stroke-width='2'%3E%3Crect x='3' y='5' width='9' height='16' rx='2'/%3E%3Crect x='12' y='3' width='9' height='16' rx='2' fill='%232b3fd6'/%3E%3C/svg%3E">
+  <script>try { const t = localStorage.getItem('mf-theme'); if (t) document.documentElement.dataset.theme = t; } catch (_) {}</script>
+  <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
-    <div class="brand"><span class="dot"></span> mobilefarm</div>
-    <div class="me">
-      <span id="conn" class="conn off">offline</span>
-      <button id="whoami" class="ghost"></button>
+  <header class="topbar">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="9" height="16" rx="2"/><rect x="12" y="3" width="9" height="16" rx="2" fill="currentColor"/></svg>
+      mobilefarm
+    </div>
+    <div class="topbar-right">
+      <div class="link-state" id="conn"><span class="led led-bad"></span><span>Reconnecting</span></div>
+      <button class="btn btn-quiet btn-icon" id="theme" aria-label="Switch between light and dark"></button>
+      <button class="btn" id="whoami"></button>
     </div>
   </header>
 
-  <main>
-    <aside>
-      <div class="filters">
-        <button class="chip active" data-filter="all">All</button>
-        <button class="chip" data-filter="ios">iOS</button>
-        <button class="chip" data-filter="android">Android</button>
+  <div class="app">
+    <nav class="rack" aria-label="Phones">
+      <div class="rack-head">
+        <div class="seg" role="group" aria-label="Filter by system" id="filters"></div>
+        <input class="field" id="search" type="search" placeholder="Search phones" aria-label="Search phones">
       </div>
-      <h2>Devices <span id="count" class="muted"></span></h2>
-      <ul id="devices"></ul>
-      <p id="empty" class="muted small">No devices yet. Plug a phone into any machine running a mobilefarm agent.</p>
-    </aside>
+      <ul class="slots" id="devices"></ul>
+      <div class="rack-foot" id="hosts"></div>
+    </nav>
 
-    <section id="detail" class="hidden">
-      <div class="stage">
-        <div class="phone" id="phone">
-          <canvas id="video" class="screen-el" tabindex="0"></canvas>
-          <div id="overlay" class="overlay"></div>
-          <div id="ripple-layer"></div>
-        </div>
-        <p class="muted small hint"><span id="hint"></span> <span id="stats" class="stats"></span></p>
-      </div>
+    <main>
+      <section class="welcome" id="welcome"></section>
 
-      <div class="panel">
-        <div class="title">
-          <h1 id="d-name"></h1>
-          <div class="muted small" id="d-meta"></div>
-        </div>
-
-        <div id="booking" class="card"></div>
-
-        <div class="card controls" id="controls">
-          <h3>Buttons</h3>
-          <div class="grid" id="keys"></div>
-
-          <h3>Keyboard</h3>
-          <form id="type-form" class="row">
-            <input id="type-input" placeholder="Type text to send…" autocomplete="off">
-            <button>Send</button>
-          </form>
-          <p class="muted small">Or click the screen and type straight on your keyboard.</p>
-
-          <h3>Apps</h3>
-          <div class="row">
-            <input id="app-id" placeholder="Bundle ID / package name" list="app-list">
-            <datalist id="app-list"></datalist>
-            <button id="launch">Launch</button>
+      <section class="bench hidden" id="detail">
+        <div class="mat" id="mat">
+          <div class="rig" id="rig">
+            <div class="phone" id="phone">
+              <canvas class="screen" id="video" tabindex="0" aria-label="Phone screen"></canvas>
+              <div class="overlay" id="overlay"></div>
+              <div class="ripples" id="ripples"></div>
+            </div>
+            <div class="tools" id="tools" role="toolbar" aria-label="Phone buttons"></div>
           </div>
-          <div class="row">
-            <label class="file">
-              <input type="file" id="pkg" accept=".ipa,.apk">
-              <span id="pkg-label">Install app…</span>
-            </label>
-            <button id="shot" class="ghost">Screenshot</button>
-          </div>
-          <div id="progress" class="muted small"></div>
+          <div class="mat-foot"><span class="pill num" id="stats"></span><span id="hint"></span></div>
         </div>
-      </div>
-    </section>
 
-    <section id="welcome">
-      <div>
-        <h1>Pick a device</h1>
-        <p class="muted">Anyone can watch a screen. Take a device to control it.</p>
-      </div>
-    </section>
-  </main>
+        <aside class="rail" aria-label="Phone details">
+          <section>
+            <h1 id="d-name"></h1>
+            <dl class="facts" id="d-facts"></dl>
+          </section>
+          <section class="booking" id="booking"></section>
+          <div id="controls">
+            <section>
+              <h2>Type on the phone</h2>
+              <form class="inline" id="type-form">
+                <input class="field" id="type-input" placeholder="Text to send" autocomplete="off" aria-label="Text to send">
+                <button class="btn">Send</button>
+              </form>
+              <p class="note">Or click the screen and type on your keyboard. Paste works too.</p>
+            </section>
+            <section>
+              <h2>Apps</h2>
+              <div class="inline">
+                <input class="field" id="app-id" list="app-list" aria-label="App to open">
+                <datalist id="app-list"></datalist>
+                <button class="btn" id="launch">Open</button>
+              </div>
+              <div class="inline">
+                <button class="btn btn-block" id="install"></button>
+                <input type="file" id="pkg" hidden>
+              </div>
+              <p class="note" id="progress">Or drop the file on the phone.</p>
+            </section>
+          </div>
+        </aside>
+      </section>
+    </main>
+  </div>
 
-  <div id="toast"></div>
+  <dialog id="name-dialog">
+    <form method="dialog">
+      <h2>Your name</h2>
+      <p>Others see it while you hold a phone.</p>
+      <input class="field" id="name-input" maxlength="64" required autocomplete="name" aria-label="Your name">
+      <div class="actions">
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn btn-primary" value="ok">Save name</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="confirm-dialog">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-text"></p>
+      <div class="actions">
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn btn-danger" value="ok" id="confirm-ok"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
   <script src="app.js"></script>
 </body>
 </html>

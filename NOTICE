@@ -8,3 +8,8 @@ vendor/scrcpy-server — scrcpy server v3.3.4
   http://www.apache.org/licenses/LICENSE-2.0
 
 Used at runtime (not bundled): go-ios (MIT), Appium WebDriverAgent (BSD-3-Clause, downloaded by setup-wda.sh).
+
+public/fonts — IBM Plex Sans, IBM Plex Sans Condensed
+  Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
+  Licensed under the SIL Open Font License, Version 1.1
+  https://github.com/IBM/plex
