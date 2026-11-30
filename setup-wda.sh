@@ -140,11 +140,17 @@ for U in $DEVICES; do
   ios install --path="$APP" --udid="${U}"
 done
 
+# Hand the signed app to the hub, so every machine in the farm installs it on its own iPhones
+ROOT="$(dirname "$DIR")"
+if [[ -f "$ROOT/mobilefarm.js" ]] && command -v node >/dev/null; then
+  (cd "$ROOT" && node mobilefarm.js add-wda "$APP" --bundle-id "$BUNDLE") || echo "Could not store it on the hub; run: npm run add-wda -- \"$APP\""
+fi
+
 bold "Done."
 cat <<EOF
 On each iPhone: Settings → Privacy & Security → Developer Mode → On (it restarts once).
-iOS 17+: keep  sudo ios tunnel start  running in another Terminal tab.
+iOS 17+: keep  sudo ios tunnel start  running on each machine with iPhones.
 
-Start the farm:
-  WDA_BUNDLE_ID=$BUNDLE npm start   # in the mobilefarm folder
+Start (or restart) the farm:  npm start
+New iPhone later? Add its ID at developer.apple.com, download the profile into wda-signing/, run this script again.
 EOF

@@ -11,6 +11,7 @@ const multer = require('multer');
 const { WebSocketServer } = require('ws');
 const store = require('./store');
 const crypt = require('./crypt');
+const wda = require('./wda');
 const F = require('../shared/frame');
 
 const PORT = Number(process.env.PORT || 7100);
@@ -227,6 +228,10 @@ agentWss.on('connection', (ws, req, who) => {
   const id = crypto.randomUUID();
   const a = { id, name: who.name, os: '', ws, pending: new Map() };
   agents.set(id, a);
+  // Hand the farm's signed WebDriverAgent details to the agent
+  const w = wda.info();
+  if (w) pendingFiles.set('wda', { path: w.file });
+  ws.send(JSON.stringify({ t: 'welcome', wda: w ? { bundleId: w.bundleId, appName: w.appName, hash: w.hash, devices: w.devices, allDevices: w.allDevices, expired: w.expired } : null }));
   ws.on('message', (raw, isBinary) => {
     if (isBinary) { const { serial, frame } = F.unwrap(raw); if (devices.get(serial)?.agentId === id) onFrame(serial, Buffer.from(frame)); return; }
     let m; try { m = JSON.parse(raw); } catch (_) { return; }
@@ -314,6 +319,10 @@ function start({ withLocalAgent = false } = {}) {
         console.log(`        HUB_URL=${proto}://<this-machine>:${PORT} HUB_FINGERPRINT=${tlsInfo.fingerprint} AGENT_TOKEN=<token> npm run agent`);
         console.log('      (create a token with: npm run add-agent -- <name>)');
       }
+      const w = wda.info();
+      if (!w) console.log('[hub] iPhones: no signed WebDriverAgent on this hub yet. Run ./setup-wda.sh once.');
+      else if (w.expired) console.log('[hub] iPhones: the signing profile has expired. Renew it at developer.apple.com and rerun ./setup-wda.sh.');
+      else console.log(`[hub] iPhones: WebDriverAgent ${w.bundleId} ready for ${w.allDevices ? 'any iPhone' : `${w.devices.length} registered iPhone(s)`}`);
       if (withLocalAgent) {
         const Agent = require('../agent');
         const agent = new Agent({ hubUrl: `${proto}://127.0.0.1:${PORT}`, token: store.localAgentToken, fingerprint: tlsInfo ? tlsInfo.fingerprint : '' });

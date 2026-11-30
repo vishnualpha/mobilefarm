@@ -105,8 +105,9 @@ class IosVideo {
 
 // ---------------- device ----------------
 class IosDevice extends EventEmitter {
-  constructor(info, slot) {
+  constructor(info, slot, driver) {
     super();
+    this.driver = driver;
     this.udid = info.udid;
     this.serial = info.udid;
     this.short = info.udid.slice(0, 8);
@@ -146,6 +147,7 @@ class IosDevice extends EventEmitter {
           await ios.mountImage(this.udid).then(() => { this.imageMounted = true; })
             .catch((e) => console.warn(`[ios ${this.short}] developer image: ${e.message.split('\n')[0]}`));
         }
+        await this.driver.ensureWda(this);
         const wdaProc = ios.runWda(this.udid);
         this.children.push(wdaProc,
           ios.forward(this.udid, this.wdaPort, cfg.ios.wda.devicePort),
@@ -306,7 +308,7 @@ class IosDriver extends EventEmitter {
       if (!d.name) { try { const i = await ios.info(d.udid); info = { ...d, name: i.DeviceName, model: i.ProductType, version: i.ProductVersion }; } catch (_) { /* keep */ } }
       let slot = 0; while (this.slots.has(slot)) slot++;
       this.slots.add(slot);
-      const dev = new IosDevice(info, slot);
+      const dev = new IosDevice(info, slot, this);
       dev.slot = slot;
       dev.on('change', () => this.emit('change'));
       dev.on('frame', (f) => this.emit('frame', dev.serial, f));
@@ -323,6 +325,29 @@ class IosDriver extends EventEmitter {
       this.devices.delete(udid);
       this.emit('change');
     }
+  }
+
+  // Install the hub's signed WebDriverAgent on this iPhone if it isn't there (or is an older build)
+  async ensureWda(dev) {
+    const w = this.wdaSource && this.wdaSource.info();
+    if (!w) return; // hub has none: assume WDA was installed by hand
+    const norm = (u) => u.replace(/-/g, '').toUpperCase();
+    if (w.expired) throw new Error('The signing profile has expired. Renew it at developer.apple.com and rerun ./setup-wda.sh on the hub');
+    if (!w.allDevices && !w.devices.map(norm).includes(norm(dev.udid))) {
+      throw new Error(`This iPhone is not registered yet. Add its ID ${dev.udid} at developer.apple.com (Devices), download the profile again and rerun ./setup-wda.sh on the hub`);
+    }
+    const markDir = path.join(os.homedir(), '.mobilefarm', 'wda');
+    const mark = path.join(markDir, norm(dev.udid));
+    if (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8') === w.hash) {
+      const apps = await ios.apps(dev.udid).catch(() => null);
+      if (!Array.isArray(apps) || apps.some((a) => a.CFBundleIdentifier === w.bundleId)) return;
+    }
+    console.log(`[ios ${dev.short}] installing WebDriverAgent from the hub`);
+    const { app, cleanup } = await this.wdaSource.fetch();
+    try { await ios.install(dev.udid, app); } finally { cleanup(); }
+    fs.mkdirSync(markDir, { recursive: true });
+    fs.writeFileSync(mark, w.hash);
+    console.log(`[ios ${dev.short}] WebDriverAgent installed`);
   }
 
   get(serial) { return this.devices.get(serial); }

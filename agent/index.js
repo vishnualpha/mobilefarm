@@ -58,7 +58,7 @@ class Agent {
     for (const d of this.drivers) {
       d.on('change', () => this.sendDevices());
       d.on('frame', (serial, f) => this.sendFrame(serial, f));
-      d.start();
+      d.wdaSource = { info: () => this.wdaInfo, fetch: () => this.fetchWda() };
     }
     this.connect();
   }
@@ -118,7 +118,21 @@ class Agent {
     ws.send(F.wrap(serial, f), { binary: true });
   }
 
+  // Download the hub's signed WebDriverAgent and unpack it; returns the .app path and a cleanup function
+  async fetchWda() {
+    const tgz = await this.download('wda', 'wda.tgz');
+    const dir = path.dirname(tgz);
+    require('child_process').execFileSync('tar', ['-xzf', tgz, '-C', dir]);
+    return { app: path.join(dir, this.wdaInfo.appName), cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  }
+
   async onMessage(m) {
+    if (m.t === 'welcome') {
+      this.wdaInfo = m.wda;
+      if (m.wda && !process.env.WDA_BUNDLE_ID) { cfg.ios.wda.bundleId = m.wda.bundleId; cfg.ios.wda.testRunnerBundleId = m.wda.bundleId; }
+      if (!this.started) { this.started = true; this.drivers.forEach((d) => d.start()); }
+      return;
+    }
     if (m.t === 'watch' || m.t === 'unwatch') {
       const dev = this.device(m.serial);
       if (!dev) return;

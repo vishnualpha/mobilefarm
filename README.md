@@ -46,14 +46,19 @@ To try it with no phones at all: `npm run mock` (two fake iPhones and two fake A
 Android 5.0+ works. Emulators work too.
 
 ### iPhones
-1. Install go-ios: `npm install -g go-ios`. iOS 17+: keep `sudo ios tunnel start` running.
-2. Sign and install WebDriverAgent once, **no Xcode needed** (paid Apple developer account):
+Apple only runs signed apps, so whoever runs the hub signs WebDriverAgent **once** with their own paid Apple developer account. No Xcode needed. After that, every machine in the farm installs it automatically on any registered iPhone that gets plugged in; nobody else needs an Apple account.
+
+1. On each machine with iPhones: `npm install -g go-ios`. iOS 17+: keep `sudo ios tunnel start` running.
+2. On the hub machine (a Mac), once:
    ```bash
    ./setup-wda.sh   # 1st run: creates a certificate request + tells you what to do on developer.apple.com
-   ./setup-wda.sh   # 2nd run: signs Appium's prebuilt WDA and installs it on every connected iPhone
+   ./setup-wda.sh   # 2nd run: signs Appium's prebuilt WDA and stores it on the hub
    ```
-   Then turn on Developer Mode on the phone (Settings → Privacy & Security).
-3. Start with your bundle id: `WDA_BUNDLE_ID=com.yourco.WebDriverAgentRunner.xctrunner npm start`
+3. On each iPhone, turn on Developer Mode (Settings → Privacy & Security).
+
+**Adding an iPhone later:** plug it in anywhere. The dashboard shows "not registered yet" with its ID. Add that ID under Devices at developer.apple.com, download the profile again into `wda-signing/`, and rerun `./setup-wda.sh`. A developer account covers up to 100 iPhones a year. With an Apple Enterprise certificate the build installs on any iPhone with no registering, but Apple only allows that for your own organisation's devices.
+
+Already have a signed WebDriverAgent? `npm run add-wda -- path/to/WebDriverAgentRunner-Runner.app`
 
 On a macOS host, `npm install` also builds `bin/ios-screen` for 60 fps H.264 video (needs Command Line Tools: `xcode-select --install`, not Xcode). If macOS asks to let Terminal use the camera, allow it: iPhone screens show up as cameras.
 
@@ -76,7 +81,7 @@ HUB_URL=https://hub.example.com:7100 AGENT_TOKEN=mfa_… HUB_FINGERPRINT=AB:CD:�
 
 - **Encrypted in transit:** browser ↔ hub and agent ↔ hub are TLS only (HTTPS/WSS, TLS 1.2+), including video and touch input. Self-signed hubs are **pinned** by SHA-256 fingerprint: an agent refuses any other certificate before sending its token.
 - **Agent auth:** per-machine tokens; the hub stores only SHA-256 hashes. Revocable.
-- **Encrypted at rest:** uploaded apps are encrypted with AES-256-GCM the moment they arrive and deleted right after install (key in `data/key.json`, or `DATA_KEY`). Recordings, logs and screenshots will use the same scheme when they land.
+- **Encrypted at rest:** the signed WebDriverAgent is stored encrypted and only sent to authenticated agents; uploaded apps are encrypted with AES-256-GCM the moment they arrive and deleted right after install (key in `data/key.json`, or `DATA_KEY`). Recordings, logs and screenshots will use the same scheme when they land.
 - **Phone ↔ agent** is USB on the same machine.
 - The hub sees the video it relays (needed for recording), so this is TLS + at-rest encryption, not end-to-end.
 - Optional `ACCESS_TOKEN` puts the dashboard behind a password until accounts arrive (phase 4).
@@ -94,7 +99,7 @@ Keep `data/` private: it holds the TLS key, token hashes and the data key.
 | `ACCESS_TOKEN` | empty | Dashboard password (any username) |
 | `HUB_URL`, `AGENT_TOKEN`, `HUB_FINGERPRINT`, `AGENT_NAME` | | Agent settings |
 | `IOS=0` / `ANDROID=0` | | Disable a platform on an agent |
-| `WDA_BUNDLE_ID` | `com.facebook.WebDriverAgentRunner.xctrunner` | Your signed WDA |
+| `WDA_BUNDLE_ID` | from the hub | Only to override the hub's signed WDA on one agent |
 | `SCREEN_MAX` / `SCREEN_BITRATE` / `SCREEN_FPS` | 1280 / 6 Mbps / 60 | Video size (longest edge), bitrate, frame cap |
 | `ADB_BIN`, `IOS_BIN` | `adb`, `ios` | Tool paths |
 
