@@ -313,7 +313,7 @@ class IosDevice extends EventEmitter {
     const t0 = Date.now();
     try {
       const r = await this.run(cmd, a);
-      if (cmd !== 'key-frame') flog.write(`[ios ${this.short}] ${cmd} took ${Date.now() - t0} ms`);
+      if (cmd !== 'key-frame') flog.write(`[ios ${this.short}] ${cmd}${a && (a.name || a.app || a.orientation) ? ` ${a.name || a.app || a.orientation}` : ''} took ${Date.now() - t0} ms${r && typeof r === 'object' && !r.png ? ` -> ${JSON.stringify(r).slice(0, 120)}` : ''}`);
       return r;
     } catch (e) {
       flog.write(`[ios ${this.short}] command ${cmd} failed: ${e.message}`);
