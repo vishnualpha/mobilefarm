@@ -169,7 +169,10 @@ class IosDevice extends EventEmitter {
         this.setState('preparing');
         await this.video.prepare();
         const major = parseInt(this.info.version || '0', 10);
-        if (major >= 17 && !cfg.ios.skipTunnelCheck && !(await ios.tunnelAgentRunning())) {
+        // The tunnel needs a moment after the phone reconnects, so give it time before complaining
+        let tunnel = major < 17 || cfg.ios.skipTunnelCheck;
+        for (let i = 0; i < 20 && !tunnel && !this.stopped; i++) { tunnel = await ios.tunnelAgentRunning(); if (!tunnel) await sleep(1000); }
+        if (!tunnel) {
           throw new Error('iOS 17+ needs the tunnel: run  sudo ios tunnel start  on this machine and leave it open');
         }
         if (!this.imageMounted) {
@@ -191,6 +194,7 @@ class IosDevice extends EventEmitter {
         await this.wda.windowSize();
         await this.wda.setStreamSettings({ fps: cfg.ios.wda.mjpegFps, quality: cfg.ios.wda.mjpegQuality, scale: cfg.ios.wda.mjpegScale })
           .catch(() => {});
+        await this.wda.setInteractive(true).catch((e) => flog.write(`[ios ${this.short}] could not turn off action waits: ${e.message}`));
         this.restarts = 0;
         this.setState('ready');
         console.log(`[ios ${this.short}] ready (WebDriverAgent on port ${this.wdaPort}, screen ${this.wda.size.width}x${this.wda.size.height})`);
@@ -266,7 +270,12 @@ class IosDevice extends EventEmitter {
 
   // While Appium drives this phone it owns WebDriverAgent's single session; we stay out of its way
   automationCaps() { return { 'appium:webDriverAgentUrl': this.wdaUrl }; }
-  setAutomation(on) { this.automation = on; if (!on) this.wda.sessionId = null; }
+  async setAutomation(on) {
+    if (on) { await this.wda.setInteractive(false).catch(() => {}); this.automation = true; return; } // tests get the normal waits
+    if (!this.automation) return;
+    this.automation = false; this.wda.sessionId = null;
+    if (this.state === 'ready') this.wda.setInteractive(true).catch(() => {});
+  }
 
   startLogs(onText) {
     this.stopLogs();
@@ -300,7 +309,12 @@ class IosDevice extends EventEmitter {
 
   // ---- commands ----
   async command(cmd, a) {
-    try { return await this.run(cmd, a); } catch (e) {
+    const t0 = Date.now();
+    try {
+      const r = await this.run(cmd, a);
+      if (cmd !== 'key-frame') flog.write(`[ios ${this.short}] ${cmd} took ${Date.now() - t0} ms`);
+      return r;
+    } catch (e) {
       flog.write(`[ios ${this.short}] command ${cmd} failed: ${e.message}`);
       // The usual reason WebDriverAgent stops answering mid-session: the iOS 17+ tunnel went away
       if (['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT'].includes(e.code) && parseInt(this.info.version || '0', 10) >= 17

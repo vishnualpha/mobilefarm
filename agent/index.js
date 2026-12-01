@@ -215,7 +215,7 @@ class Agent {
         Object.assign(caps, dev.automationCaps());
         if (m.app) caps['appium:app'] = await this.appFile(m.app);
         body = JSON.stringify(parsed);
-        dev.setAutomation(true);
+        await dev.setAutomation(true);
       }
       const r = await this.appium.request(m.method, m.path, body);
       if ((m.newSession && r.status >= 400) || m.endSession) dev.setAutomation(false);

@@ -2,7 +2,9 @@
 const http = require('http');
 const flog = require('../../shared/log');
 
-const NO_KEEPALIVE = new http.Agent({ keepAlive: false });
+// Connections to WebDriverAgent are kept open between commands: opening one through the USB
+// forward for every tap adds a noticeable delay. A kept connection that went stale is retried.
+const KEEP = new http.Agent({ keepAlive: true, maxSockets: 4 });
 
 class Wda {
   constructor(baseUrl) {
@@ -11,13 +13,12 @@ class Wda {
     this.size = null; // logical points
   }
 
-  // One request to WebDriverAgent. Every request opens its own connection: the USB port forward
-  // does not always keep idle connections alive, and a reused dead one fails the command.
+  // One request to WebDriverAgent
   once(method, path, body, timeoutMs) {
     return new Promise((resolve, reject) => {
       const data = body ? Buffer.from(JSON.stringify(body)) : null;
       const req = http.request(this.base + path, {
-        method, agent: NO_KEEPALIVE, timeout: timeoutMs,
+        method, agent: KEEP, timeout: timeoutMs,
         headers: data ? { 'content-type': 'application/json', 'content-length': data.length } : {},
       }, (res) => {
         const chunks = [];
@@ -31,7 +32,11 @@ class Wda {
         res.on('error', reject);
       });
       req.on('timeout', () => req.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })));
-      req.on('error', (e) => flog.write(`[wda] ${method} ${path} failed: ${e.code || e.message}`) || reject(Object.assign(new Error(`The helper app on the iPhone (WebDriverAgent) is not answering (${e.code || e.message})`), { code: e.code })));
+      req.on('error', (e) => {
+        const stale = req.reusedSocket && ['ECONNRESET', 'EPIPE'].includes(e.code); // the kept connection had closed; nothing was sent
+        if (!stale) flog.write(`[wda] ${method} ${path} failed: ${e.code || e.message}`);
+        reject(Object.assign(new Error(`The helper app on the iPhone (WebDriverAgent) is not answering (${e.code || e.message})`), { code: stale ? 'ESTALE' : e.code }));
+      });
       if (data) req.write(data);
       req.end();
     });
@@ -40,7 +45,7 @@ class Wda {
   async req(method, path, body, timeoutMs = 20000) {
     try { return await this.once(method, path, body, timeoutMs); } catch (e) {
       // Safe to try again when nothing can have reached the phone, or the request changes nothing
-      if (e.code === 'ECONNREFUSED' || (method === 'GET' && e.code === 'ECONNRESET')) return this.once(method, path, body, timeoutMs);
+      if (e.code === 'ESTALE' || e.code === 'ECONNREFUSED' || (method === 'GET' && e.code === 'ECONNRESET')) return this.once(method, path, body, timeoutMs);
       throw e;
     }
   }
@@ -82,6 +87,12 @@ class Wda {
     return this.s('POST', '/appium/settings', {
       settings: { mjpegServerFramerate: fps, mjpegServerScreenshotQuality: quality, mjpegScalingFactor: scale },
     });
+  }
+
+  // By default WebDriverAgent waits for the app to go idle and for animations to finish (2 s) after
+  // every action. Right for automated tests, far too slow for a person. fast=true turns the waits off.
+  setInteractive(fast) {
+    return this.s('POST', '/appium/settings', { settings: { waitForIdleTimeout: fast ? 0 : 10, animationCoolOffTimeout: fast ? 0 : 2 } });
   }
 
   // nx, ny are 0..1 fractions of the screen
