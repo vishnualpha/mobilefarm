@@ -20,6 +20,9 @@ const F = require('../shared/frame');
 const flog = require('../shared/log');
 
 const PORT = Number(process.env.PORT || 7100);
+// With TLS on, this computer also gets a plain-HTTP door on 127.0.0.1 only: the local browser and the
+// local agent skip TLS (nothing leaves the machine), everyone else uses HTTPS on PORT.
+const LOCAL_PORT = Number(process.env.LOCAL_PORT || PORT + 1);
 const RELEASE_GRACE_MS = Number(process.env.RELEASE_GRACE_MS || 60000);
 const tlsInfo = store.tls();
 
@@ -132,7 +135,7 @@ const farm = { devices, agents, pendingFiles, events, publicDevice, broadcast, a
 const app = express();
 app.disable('x-powered-by');
 app.use((req, res, next) => {
-  if (tlsInfo) res.set('Strict-Transport-Security', 'max-age=31536000');
+  if (req.socket.encrypted) res.set('Strict-Transport-Security', 'max-age=31536000');
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('Referrer-Policy', 'no-referrer');
   res.set('X-Frame-Options', 'DENY');
@@ -174,7 +177,7 @@ app.use('/api', (req, res, next) => {
   if (!req.user) return res.status(401).json({ error: 'Sign in' });
   next();
 });
-auth.routes(app, { onChange: broadcast, cookieSecure: !!tlsInfo });
+auth.routes(app, { onChange: broadcast, cookieSecure: process.env.COOKIE_SECURE === '1' });
 runs.routes(app, { stopRun: webdriver.stopRun, canSeePhone: auth.canUse });
 
 const wrap = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).catch((e) => {
@@ -289,7 +292,8 @@ const uiWss = new WebSocketServer({ noServer: true });
 const screenWss = new WebSocketServer({ noServer: true, perMessageDeflate: false });
 const agentWss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 128 * 1024 * 1024 });
 
-server.on('upgrade', (req, socket, head) => {
+const localServer = tlsInfo ? http.createServer(app) : null;
+const onUpgrade = (req, socket, head) => {
   const { pathname } = new URL(req.url, 'http://x');
   if (pathname === '/agent') {
     const who = agentFromToken(bearer(req.headers));
@@ -301,7 +305,9 @@ server.on('upgrade', (req, socket, head) => {
   const target = pathname === '/ws/screen' ? screenWss : pathname === '/ws' ? uiWss : null;
   if (!user || !target) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return; }
   target.handleUpgrade(req, socket, head, (ws) => target.emit('connection', ws, req, user));
-});
+};
+server.on('upgrade', onUpgrade);
+if (localServer) localServer.on('upgrade', onUpgrade);
 
 // --- agents ---
 agentWss.on('connection', (ws, req, who) => {
@@ -394,9 +400,13 @@ uiWss.on('connection', (ws, req, user) => {
 
 function start({ withLocalAgent = false } = {}) {
   return new Promise((resolve) => {
+    if (localServer) localServer.listen(LOCAL_PORT, '127.0.0.1');
     server.listen(PORT, () => {
       const proto = tlsInfo ? 'https' : 'http';
-      console.log(`[hub] dashboard: ${proto}://localhost:${PORT}`);
+      if (localServer) {
+        console.log(`[hub] dashboard on this computer:   http://localhost:${LOCAL_PORT}`);
+        console.log(`[hub] dashboard from other computers: https://<this computer's address>:${PORT}`);
+      } else console.log(`[hub] dashboard: http://localhost:${PORT}`);
       if (auth.needsSetup()) console.log('[hub] first run: open the dashboard to create the admin account');
       if (tlsInfo && tlsInfo.selfSigned) console.log(`[hub] self-signed certificate, fingerprint ${tlsInfo.fingerprint}`);
       const w = wda.info();
@@ -405,7 +415,7 @@ function start({ withLocalAgent = false } = {}) {
       else console.log(`[hub] iPhones: WebDriverAgent ${w.bundleId} ready for ${w.allDevices ? 'any iPhone' : `${w.devices.length} registered iPhone(s)`}`);
       if (withLocalAgent) {
         const Agent = require('../agent');
-        new Agent({ hubUrl: `${proto}://127.0.0.1:${PORT}`, token: store.localAgentToken, fingerprint: tlsInfo ? tlsInfo.fingerprint : '' }).start();
+        new Agent({ hubUrl: `http://127.0.0.1:${localServer ? LOCAL_PORT : PORT}`, token: store.localAgentToken, fingerprint: '' }).start();
       }
       resolve({ server, tls: tlsInfo });
     });

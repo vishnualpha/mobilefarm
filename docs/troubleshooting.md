@@ -8,6 +8,7 @@ Start any command with `DEBUG=1` to see what adb, scrcpy, go-ios, Appium and the
 
 | What you see | Do this |
 |---|---|
+| On the hub computer the video flickers between "Connecting" and "Live video" | Use `http://localhost:7101` there instead of the `https://` address. |
 | Browser warns about the certificate | Expected with the self-signed certificate. Continue, or set `TLS_CERT` / `TLS_KEY` ([Security](security.md)). |
 | "Cannot reach the hub" | Check the terminal running mobilefarm, and that you used `https://`. |
 | Top bar says "Reconnecting" | The hub stopped or the network dropped. It reconnects by itself. |

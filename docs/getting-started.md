@@ -17,11 +17,12 @@ npm install
 npm start
 ```
 
-The terminal prints the dashboard address, normally **https://localhost:7100**.
+The terminal prints two addresses:
+
+- **http://localhost:7101** for the browser on this computer. Use this one.
+- **https://\<this computer's address\>:7100** for everyone else on the network.
 
 ## 2. Open the dashboard and create the admin account
-
-The hub makes its own TLS certificate on first start, so the browser shows a warning once. Continue past it (or give the hub a real certificate later, see [Security](security.md)).
 
 The first screen is **Set up your farm**. The account you create there is the admin: it can add people, teams and machines.
 

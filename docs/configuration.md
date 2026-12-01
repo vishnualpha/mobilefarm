@@ -22,7 +22,8 @@ Everything is set with environment variables, for example `PORT=8443 npm start`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PORT` | 7100 | Port for the dashboard, API, `/wd/hub` and `/mcp` |
+| `PORT` | 7100 | Port for the dashboard, API, `/wd/hub` and `/mcp` (HTTPS) |
+| `LOCAL_PORT` | `PORT` + 1 | Plain-HTTP port on 127.0.0.1 only, for the browser and agent on the hub computer |
 | `TLS_CERT`, `TLS_KEY` | self-signed | Paths to a real certificate and key |
 | `TLS` | on | `off` serves plain HTTP, for use behind a TLS proxy only |
 | `HUB_HOST` | this computer's name | Name put in the self-signed certificate |

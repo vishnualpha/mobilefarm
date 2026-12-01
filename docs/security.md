@@ -10,6 +10,8 @@ Everything on the network uses TLS 1.2 or newer:
 
 Phone ↔ machine is USB on the same computer.
 
+One exception that never leaves the machine: the hub also listens on `http://127.0.0.1:7101`, reachable only from the hub computer itself. The local browser and the hub's own agent use it, so they skip TLS for traffic that stays on one machine. It is not reachable from the network. Change the port with `LOCAL_PORT`.
+
 ### The hub's certificate
 
 On first start the hub creates a self-signed certificate in `data/tls.json`. Browsers warn about it once. Machines do not trust it blindly: each agent is given the certificate's SHA-256 fingerprint (`HUB_FINGERPRINT`) and refuses to connect, before sending its token, if the hub presents anything else.

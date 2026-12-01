@@ -28,7 +28,7 @@ npm install
 npm start
 ```
 
-Open **https://localhost:7100**, accept the one-time certificate warning, and create the admin account. Then connect a phone:
+Open **http://localhost:7101** and create the admin account. (From other computers the farm is at `https://<address>:7100`.) Then connect a phone:
 
 - **Android**: install adb, turn on USB debugging, plug in, tap Allow. [Guide](docs/android.md)
 - **iPhone**: install go-ios, run `./setup-wda.sh` once to sign the helper app with your Apple developer account (no Xcode), turn on Developer Mode. [Guide](docs/iphone.md)

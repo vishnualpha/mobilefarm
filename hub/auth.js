@@ -125,7 +125,7 @@ function canUse(user, serial) {
 function routes(app, { onChange, cookieSecure }) {
   const wrap = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).catch((e) => res.status(e.status || 500).json({ error: e.message }));
   const admin = (fn) => wrap((req, res) => { if (req.user.role !== 'admin') throw fail(403, 'Only an admin can do this'); return fn(req, res); });
-  const setCookie = (res, token) => res.set('Set-Cookie', `mf_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? SESSION_MS / 1000 : 0}${cookieSecure ? '; Secure' : ''}`);
+  const setCookie = (res, token) => res.set('Set-Cookie', `mf_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${token ? SESSION_MS / 1000 : 0}${res.req.socket.encrypted || cookieSecure ? '; Secure' : ''}`);
 
   app.post('/api/setup', wrap((req, res) => {
     if (!needsSetup()) throw fail(409, 'This farm is already set up. Sign in instead');
