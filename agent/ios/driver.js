@@ -13,6 +13,7 @@ const F = require('../../shared/frame');
 const flog = require('../../shared/log');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SETTLE_MS = Number(process.env.IOS_USB_SETTLE_MS || (process.platform === 'darwin' ? 5000 : 0));
 
 // ---------------- video ----------------
 class IosVideo {
@@ -27,12 +28,27 @@ class IosVideo {
 
   start() {
     if (this.proc || this.req) return;
-    if (!this.h264Failed) this.startH264(); else this.startJpeg();
+    if (!this.h264Failed) this.startH264(); else if (this.dev.watchers) this.startJpeg();
   }
 
+  // Turning USB screen mirroring on or off makes the iPhone reconnect on USB, which drops the
+  // iOS tunnel and with it WebDriverAgent. So mirroring is switched on once, BEFORE WebDriverAgent
+  // starts, and then left on for as long as the phone is plugged in.
+  async prepare() {
+    if (this.h264Failed || this.proc) return;
+    this.gotFrame = false;
+    this.startH264();
+    const t0 = Date.now();
+    while (!this.gotFrame && !this.h264Failed && this.proc && Date.now() - t0 < 15000) await sleep(250);
+    await sleep(SETTLE_MS); // let USB and the tunnel come back
+  }
+
+  // WebDriverAgent restarts and viewers leaving only pause the screenshot stream; mirroring stays on
+  pause() { if (this.req) { this.req.destroy(); this.req = null; } }
+
   stop() {
-    if (this.proc) { this.proc.kill('SIGTERM'); this.proc = null; }
-    if (this.req) { this.req.destroy(); this.req = null; }
+    if (this.proc) { const p = this.proc; this.proc = null; p.kill('SIGTERM'); }
+    this.pause();
   }
 
   requestKey() { if (this.proc && this.proc.stdin.writable) this.proc.stdin.write('k\n'); }
@@ -55,6 +71,7 @@ class IosVideo {
         const len = buf.readUInt32BE(0);
         if (buf.length < 4 + len) break;
         // record = [flags][u64 pts][annexb]  →  frame = [kind][flags][pts][annexb]
+        this.gotFrame = true;
         this.dev.emitFrame(Buffer.concat([Buffer.from([F.KIND_H264]), buf.subarray(4, 4 + len)]));
         buf = buf.subarray(4 + len);
       }
@@ -62,15 +79,16 @@ class IosVideo {
     proc.on('exit', (code) => {
       if (this.proc !== proc) return;
       this.proc = null;
-      if (!this.dev.watchers) return;
+      if (this.dev.stopped) return;
       this.failures = Date.now() - started < 8000 ? this.failures + 1 : 0;
       if (this.failures >= 3) {
         console.warn(`[ios ${this.dev.short}] H.264 unavailable (${lastErr || `exit ${code}`}); using screenshots`);
         this.h264Failed = true;
-        this.startJpeg();
+        this.dev.emit('change');
+        if (this.dev.watchers && this.dev.state === 'ready') this.startJpeg();
         return;
       }
-      setTimeout(() => this.dev.watchers && this.start(), 1000 * (this.failures + 1));
+      setTimeout(() => !this.dev.stopped && this.start(), 1000 * (this.failures + 1));
     });
   }
 
@@ -149,6 +167,7 @@ class IosDevice extends EventEmitter {
     while (!this.stopped) {
       try {
         this.setState('preparing');
+        await this.video.prepare();
         const major = parseInt(this.info.version || '0', 10);
         if (major >= 17 && !cfg.ios.skipTunnelCheck && !(await ios.tunnelAgentRunning())) {
           throw new Error('iOS 17+ needs the tunnel: run  sudo ios tunnel start  on this machine and leave it open');
@@ -219,7 +238,7 @@ class IosDevice extends EventEmitter {
     if (this.stopped || this.state !== 'ready') return; // already restarting
     console.warn(`[ios ${this.short}] restarting WebDriverAgent: ${err.message}`);
     clearInterval(this.watchTimer);
-    this.video.stop();
+    this.video.pause();
     this.killChildren();
     this.wda.sessionId = null;
     this.setState('error', err.message);
@@ -242,7 +261,7 @@ class IosDevice extends EventEmitter {
   addWatcher() { clearTimeout(this.idle); this.watchers++; this.video.start(); }
   removeWatcher() {
     this.watchers = Math.max(0, this.watchers - 1);
-    if (!this.watchers) { clearTimeout(this.idle); this.idle = setTimeout(() => !this.watchers && this.video.stop(), 15000); }
+    if (!this.watchers) { clearTimeout(this.idle); this.idle = setTimeout(() => !this.watchers && this.video.pause(), 15000); }
   }
 
   // While Appium drives this phone it owns WebDriverAgent's single session; we stay out of its way

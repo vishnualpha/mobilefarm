@@ -60,6 +60,8 @@ Plug it into any machine. The dashboard shows **This iPhone is not registered ye
 
 On a Mac, `npm install` builds `bin/ios-screen`, which mirrors the iPhone screen over USB the way QuickTime does: H.264 at up to 60 fps. It needs Apple's Command Line Tools (`xcode-select --install`, a small download, not Xcode). The first time, macOS asks to let your terminal use the **camera**; allow it, because macOS treats a mirrored iPhone as a camera. Keep the iPhone unlocked.
 
+Mirroring is switched on when the iPhone is plugged in and stays on. Turning it on or off makes the iPhone reconnect on USB, which would drop the tunnel and WebDriverAgent, so mobilefarm does it once, before starting WebDriverAgent.
+
 Without the helper, or on Linux and Windows, iPhones use WebDriverAgent's screenshot stream at about 15 to 30 fps. The dashboard label says which one is in use: *Live video* or *Screenshots*.
 
 ## Renewing
