@@ -268,6 +268,18 @@ class IosDevice extends EventEmitter {
 
   // ---- commands ----
   async command(cmd, a) {
+    try { return await this.run(cmd, a); } catch (e) {
+      // The usual reason WebDriverAgent stops answering mid-session: the iOS 17+ tunnel went away
+      if (['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT'].includes(e.code) && parseInt(this.info.version || '0', 10) >= 17
+        && !cfg.ios.skipTunnelCheck && !(await ios.tunnelAgentRunning())) {
+        this.fail(new Error('The iOS tunnel stopped. Run  sudo ios tunnel start  on this machine and leave it open'));
+        throw new Error('The iOS tunnel stopped on the machine this iPhone is plugged into. Run "sudo ios tunnel start" there and leave it open');
+      }
+      throw e;
+    }
+  }
+
+  async run(cmd, a) {
     if (this.automation && !['apps', 'install', 'key-frame', 'screenshot'].includes(cmd)) throw new Error('A test is running on this phone');
     if (this.state !== 'ready' && !['apps', 'install'].includes(cmd)) throw new Error(`Device is ${this.state}`);
     const w = this.wda;

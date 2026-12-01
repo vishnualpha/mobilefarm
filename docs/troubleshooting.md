@@ -1,5 +1,7 @@
 # Troubleshooting
 
+For iPhones, stop mobilefarm and run `npm run doctor`: it checks the tunnel, signing and WebDriverAgent one step at a time and prints a report.
+
 Start any command with `DEBUG=1` to see what adb, scrcpy, go-ios, Appium and the video helper print: `DEBUG=1 npm start`.
 
 ## The dashboard

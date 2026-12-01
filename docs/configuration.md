@@ -15,6 +15,7 @@ Everything is set with environment variables, for example `PORT=8443 npm start`.
 | `./setup-wda.sh` | Sign WebDriverAgent with your Apple account and store it |
 | `npm run mock` | Farm with stand-in phones |
 | `npm test` | End-to-end checks against stand-in phones |
+| `npm run doctor` | Tests the iPhone path step by step (tunnel, signing, WebDriverAgent) and prints a report |
 | `npm run build:screen` | Rebuild the iPhone video helper (macOS) |
 
 ## Hub

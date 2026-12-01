@@ -13,7 +13,8 @@
     "build:screen": "node scripts/build-screen.js",
     "postinstall": "node scripts/build-screen.js --quiet",
     "add-wda": "node mobilefarm.js add-wda",
-    "test": "node tests/e2e.js"
+    "test": "node tests/e2e.js",
+    "doctor": "node scripts/doctor.js"
   },
   "license": "MIT",
   "dependencies": {
