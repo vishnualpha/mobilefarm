@@ -9,6 +9,8 @@
 const [cmd = 'start', ...rest] = process.argv.slice(2);
 ['SIGINT', 'SIGTERM'].forEach((s) => process.on(s, () => process.exit(0)));
 
+if (['start', 'hub', 'agent'].includes(cmd)) { const log = require('./shared/log'); log.tee(); console.log(`[log] writing to ${log.file}`); }
+
 switch (cmd) {
   case 'start': require('./hub').start({ withLocalAgent: true }); break;
   case 'hub': require('./hub').start(); break;

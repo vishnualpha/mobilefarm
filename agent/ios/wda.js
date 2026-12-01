@@ -1,5 +1,6 @@
 // Minimal WebDriverAgent client (appium/WebDriverAgent)
 const http = require('http');
+const flog = require('../../shared/log');
 
 const NO_KEEPALIVE = new http.Agent({ keepAlive: false });
 
@@ -30,7 +31,7 @@ class Wda {
         res.on('error', reject);
       });
       req.on('timeout', () => req.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })));
-      req.on('error', (e) => reject(Object.assign(new Error(`The helper app on the iPhone (WebDriverAgent) is not answering (${e.code || e.message})`), { code: e.code })));
+      req.on('error', (e) => flog.write(`[wda] ${method} ${path} failed: ${e.code || e.message}`) || reject(Object.assign(new Error(`The helper app on the iPhone (WebDriverAgent) is not answering (${e.code || e.message})`), { code: e.code })));
       if (data) req.write(data);
       req.end();
     });

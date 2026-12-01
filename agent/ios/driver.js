@@ -10,6 +10,7 @@ const cfg = require('../config');
 const ios = require('./goios');
 const Wda = require('./wda');
 const F = require('../../shared/frame');
+const flog = require('../../shared/log');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -137,7 +138,14 @@ class IosDevice extends EventEmitter {
     this.emit('change');
   }
 
+  // Only ever one start loop per phone: two would each launch WebDriverAgent and knock the other's over
   async start() {
+    if (this.startLoop) return;
+    this.startLoop = true;
+    try { await this.startOnce(); } finally { this.startLoop = false; }
+  }
+
+  async startOnce() {
     while (!this.stopped) {
       try {
         this.setState('preparing');
@@ -154,8 +162,10 @@ class IosDevice extends EventEmitter {
         this.children.push(wdaProc,
           ios.forward(this.udid, this.wdaPort, cfg.ios.wda.devicePort),
           ios.forward(this.udid, this.mjpegPort, cfg.ios.wda.mjpegDevicePort));
+        this.wdaProc = wdaProc;
         wdaProc.on('exit', (code) => {
-          if (!this.stopped && this.state === 'ready') this.fail(new Error(`WebDriverAgent exited (${code})`));
+          // An older process finishing late must not take down the current one
+          if (!this.stopped && this.wdaProc === wdaProc && this.state === 'ready') this.fail(new Error(`WebDriverAgent exited (${code})`));
         });
         await this.waitForWda();
         await this.wda.ensureSession();
@@ -164,6 +174,7 @@ class IosDevice extends EventEmitter {
           .catch(() => {});
         this.restarts = 0;
         this.setState('ready');
+        console.log(`[ios ${this.short}] ready (WebDriverAgent on port ${this.wdaPort}, screen ${this.wda.size.width}x${this.wda.size.height})`);
         if (this.watchers) this.video.start();
         this.watch();
         return;
@@ -173,6 +184,7 @@ class IosDevice extends EventEmitter {
         this.restarts++;
         const wait = Math.min(60000, 3000 * 2 ** Math.min(this.restarts, 4));
         console.warn(`[ios ${this.short}] start failed: ${e.message.split('\n')[0]} (retry in ${wait / 1000}s)`);
+        flog.write(`[ios ${this.short}] ${e.stack || e.message}`);
         this.setState('error', e.message.split('\n')[0]);
         await sleep(wait);
       }
@@ -204,7 +216,8 @@ class IosDevice extends EventEmitter {
   }
 
   fail(err) {
-    if (this.stopped) return;
+    if (this.stopped || this.state !== 'ready') return; // already restarting
+    console.warn(`[ios ${this.short}] restarting WebDriverAgent: ${err.message}`);
     clearInterval(this.watchTimer);
     this.video.stop();
     this.killChildren();
@@ -269,6 +282,7 @@ class IosDevice extends EventEmitter {
   // ---- commands ----
   async command(cmd, a) {
     try { return await this.run(cmd, a); } catch (e) {
+      flog.write(`[ios ${this.short}] command ${cmd} failed: ${e.message}`);
       // The usual reason WebDriverAgent stops answering mid-session: the iOS 17+ tunnel went away
       if (['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT'].includes(e.code) && parseInt(this.info.version || '0', 10) >= 17
         && !cfg.ios.skipTunnelCheck && !(await ios.tunnelAgentRunning())) {
@@ -280,6 +294,7 @@ class IosDevice extends EventEmitter {
   }
 
   async run(cmd, a) {
+    if (!['key-frame'].includes(cmd)) flog.write(`[ios ${this.short}] command ${cmd}`);
     if (this.automation && !['apps', 'install', 'key-frame', 'screenshot'].includes(cmd)) throw new Error('A test is running on this phone');
     if (this.state !== 'ready' && !['apps', 'install'].includes(cmd)) throw new Error(`Device is ${this.state}`);
     const w = this.wda;
@@ -370,7 +385,10 @@ class IosDriver extends EventEmitter {
       this.emit('change');
     }
     for (const [udid, dev] of this.devices) {
-      if (seen.has(udid)) continue;
+      if (seen.has(udid)) { dev.missing = 0; continue; }
+      // go-ios sometimes leaves a phone out of one listing while it is busy; wait for three in a row
+      dev.missing = (dev.missing || 0) + 1;
+      if (dev.missing < 3) continue;
       console.log(`[ios] - ${dev.info.name || udid} unplugged`);
       dev.stop();
       this.slots.delete(dev.slot);

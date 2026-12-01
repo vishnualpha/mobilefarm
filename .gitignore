@@ -5,3 +5,4 @@ data/
 devimages/
 .DS_Store
 data-mock/
+mobilefarm.log

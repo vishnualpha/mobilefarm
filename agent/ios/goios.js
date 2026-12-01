@@ -1,6 +1,7 @@
 // Thin wrapper around the go-ios CLI (https://github.com/danielpaulus/go-ios)
 const { execFile, spawn } = require('child_process');
 const cfg = require('../config').ios;
+const flog = require('../../shared/log');
 
 // go-ios prints JSON log lines on stderr and the result as JSON on stdout.
 function lastJson(text) {
@@ -42,11 +43,15 @@ async function listDevices() {
 
 function spawnLong(args, label) {
   const child = spawn(cfg.bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-  const log = (buf) => buf.toString().split('\n').filter(Boolean)
-    .forEach((l) => console.log(`[${label}] ${l.slice(0, 300)}`));
-  if (process.env.DEBUG_IOS) { child.stdout.on('data', log); child.stderr.on('data', log); } else {
-    child.stdout.resume(); child.stderr.resume();
-  }
+  // Always kept in mobilefarm.log; shown in the terminal with DEBUG=1
+  const debug = process.env.DEBUG || process.env.DEBUG_IOS;
+  const log = (buf) => buf.toString().split('\n').filter(Boolean).forEach((l) => {
+    const line = `[${label}] ${l.slice(0, 400)}`;
+    if (debug) console.log(line); else flog.write(line);
+  });
+  child.stdout.on('data', log); child.stderr.on('data', log);
+  child.on('exit', (code, sig) => flog.write(`[${label}] exited (${code === null ? sig : code})`));
+  child.on('error', (e) => flog.write(`[${label}] could not start: ${e.message}`));
   return child;
 }
 
