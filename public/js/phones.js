@@ -232,21 +232,25 @@
     const ws = new WebSocket(MF.wsUrl(`/ws/screen?serial=${encodeURIComponent(d.serial)}`));
     ws.binaryType = 'arraybuffer';
     const player = MF.Player(q('#video'), { onSize: setAspect });
-    player.onNeedKey = () => { if (ws.readyState === 1) ws.send('key'); };
+    player.onNeedKey = (e) => { st.errors = (st.errors || 0) + 1; st.lastError = String((e && e.message) || e || '').slice(0, 80); if (ws.readyState === 1) ws.send('key'); };
     const st = { serial: d.serial, ws, player };
     s.stream = st;
     q('#stats').textContent = 'Connecting';
     ws.onmessage = (e) => player.push(e.data);
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       if (s.stream !== st) return;
+      console.warn('video connection closed', e.code, e.reason);
+      st.closed = `Video connection closed (code ${e.code}), reconnecting`;
       setTimeout(() => { if (s.stream === st) { s.stream = null; const cur = current(); if (cur && cur.state === 'ready') startStream(cur); } }, 1500);
     };
     st.timer = setInterval(() => {
       if (!s.el) return;
-      if (player.unsupported) q('#stats').textContent = 'This browser cannot play the video. Use Chrome, Edge or Safari 17+.';
+      if (st.closed) q('#stats').textContent = st.closed;
+      else if (st.errors) q('#stats').textContent = `Video decoder error (${st.errors}): ${st.lastError}`;
+      else if (player.unsupported) q('#stats').textContent = 'This browser cannot play the video. Use Chrome, Edge or Safari 17+.';
       else if (!player.kind) q('#stats').textContent = 'Connecting';
       else q('#stats').textContent = `${player.kind === 2 ? 'Screenshots' : 'Live video'}, ${player.frames} fps`;
-      player.frames = 0;
+      player.frames = 0; st.errors = 0;
     }, 1000);
   }
   function stopStream() {

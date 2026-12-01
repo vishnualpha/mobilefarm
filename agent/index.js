@@ -7,6 +7,7 @@ const tls = require('tls');
 const WebSocket = require('ws');
 const cfg = require('./config');
 const F = require('../shared/frame');
+const flog = require('../shared/log');
 const IosDriver = require('./ios/driver');
 const AndroidDriver = require('./android/driver');
 const Appium = require('./appium');
@@ -170,6 +171,7 @@ class Agent {
     if (m.t === 'watch' || m.t === 'unwatch') {
       const dev = this.device(m.serial);
       if (!dev) return;
+      flog.write(`[agent] ${m.t} ${m.serial}`);
       if (m.t === 'watch' && !this.watching.has(m.serial)) { this.watching.add(m.serial); dev.addWatcher(); }
       if (m.t === 'unwatch' && this.watching.has(m.serial)) { this.watching.delete(m.serial); dev.removeWatcher(); }
       return;

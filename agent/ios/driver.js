@@ -63,7 +63,7 @@ class IosVideo {
     this.proc = proc;
     let buf = Buffer.alloc(0);
     let lastErr = '';
-    proc.stderr.on('data', (d) => { lastErr = d.toString().trim().split('\n').pop(); if (process.env.DEBUG) console.log(`[ios-screen] ${lastErr}`); });
+    proc.stderr.on('data', (d) => { lastErr = d.toString().trim().split('\n').pop(); flog.write(`[ios-screen ${this.dev.short}] ${lastErr}`); if (process.env.DEBUG) console.log(`[ios-screen] ${lastErr}`); });
     proc.stdin.on('error', () => {});
     proc.stdout.on('data', (chunk) => {
       buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
@@ -77,6 +77,7 @@ class IosVideo {
       }
     });
     proc.on('exit', (code) => {
+      flog.write(`[ios ${this.dev.short}] screen mirroring helper exited (${code}) after ${Date.now() - started} ms: ${lastErr}`);
       if (this.proc !== proc) return;
       this.proc = null;
       if (this.dev.stopped) return;

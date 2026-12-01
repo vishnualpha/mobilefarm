@@ -17,6 +17,7 @@ const auth = require('./auth');
 const runs = require('./runs');
 const apps = require('./apps');
 const F = require('../shared/frame');
+const flog = require('../shared/log');
 
 const PORT = Number(process.env.PORT || 7100);
 const RELEASE_GRACE_MS = Number(process.env.RELEASE_GRACE_MS || 60000);
@@ -106,6 +107,7 @@ function sendToViewer(v, f) {
   if (v.bufferedAmount > 2 * 1024 * 1024 && !key) { v.needKey = true; return; }
   if (v.needKey && !key) return;
   v.needKey = false;
+  v.sent = (v.sent || 0) + 1;
   v.send(f, { binary: true });
 }
 // Record a phone's screen; returns a function that stops the recording
@@ -349,13 +351,16 @@ screenWss.on('connection', (ws, req, user) => {
   const serial = new URL(req.url, 'http://x').searchParams.get('serial');
   if (!devices.has(serial) || !auth.canUse(user, serial)) { ws.close(4004, 'no such phone'); return; }
   const s = stream(serial);
+  const opened = Date.now();
+  flog.write(`[hub] viewer opened for ${serial} (${s.gop.length} cached frames, ${consumers(s)} already watching)`);
+  ws.on('error', (e) => flog.write(`[hub] viewer error: ${e.message}`));
   ws.needKey = true;
   s.viewers.add(ws);
   for (const f of s.gop) sendToViewer(ws, f);
   if (consumers(s) === 1) setWatch(serial, true);
   agentCommand(serial, 'key-frame', {}, 5000).catch(() => {});
   ws.on('message', () => agentCommand(serial, 'key-frame', {}, 5000).catch(() => {}));
-  ws.on('close', () => { s.viewers.delete(ws); dropConsumer(serial, s); });
+  ws.on('close', (code, reason) => { flog.write(`[hub] viewer closed for ${serial} after ${Date.now() - opened} ms (code ${code} ${reason || ''}, ${ws.sent || 0} frames sent)`); s.viewers.delete(ws); dropConsumer(serial, s); });
 });
 
 // --- dashboard: phone list + control ---

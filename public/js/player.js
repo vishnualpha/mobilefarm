@@ -24,7 +24,7 @@ MF.Player = function Player(canvas, { onSize, live = true } = {}) {
     st.codec = codec;
     st.decoder = new VideoDecoder({
       output: (frame) => { draw(frame, frame.displayWidth, frame.displayHeight); frame.close(); },
-      error: (e) => { console.warn('decoder', e); st.codec = null; if (st.onNeedKey) st.onNeedKey(); },
+      error: (e) => { console.warn('decoder', e); st.codec = null; if (st.onNeedKey) st.onNeedKey(e); },
     });
     st.decoder.configure({ codec, optimizeForLatency: true });
   };
