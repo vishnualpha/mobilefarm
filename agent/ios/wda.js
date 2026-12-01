@@ -1,4 +1,8 @@
 // Minimal WebDriverAgent client (appium/WebDriverAgent)
+const http = require('http');
+
+const NO_KEEPALIVE = new http.Agent({ keepAlive: false });
+
 class Wda {
   constructor(baseUrl) {
     this.base = baseUrl.replace(/\/$/, '');
@@ -6,20 +10,38 @@ class Wda {
     this.size = null; // logical points
   }
 
-  async req(method, path, body, timeoutMs = 20000) {
-    const ctrl = new AbortController();
-    const t = setTimeout(() => ctrl.abort(), timeoutMs);
-    try {
-      const res = await fetch(this.base + path, {
-        method,
-        headers: body ? { 'content-type': 'application/json' } : undefined,
-        body: body ? JSON.stringify(body) : undefined,
-        signal: ctrl.signal,
+  // One request to WebDriverAgent. Every request opens its own connection: the USB port forward
+  // does not always keep idle connections alive, and a reused dead one fails the command.
+  once(method, path, body, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      const data = body ? Buffer.from(JSON.stringify(body)) : null;
+      const req = http.request(this.base + path, {
+        method, agent: NO_KEEPALIVE, timeout: timeoutMs,
+        headers: data ? { 'content-type': 'application/json', 'content-length': data.length } : {},
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          let json = {};
+          try { json = JSON.parse(Buffer.concat(chunks).toString()); } catch (_) { /* not json */ }
+          if (res.statusCode >= 400) return reject(new Error(`WDA ${method} ${path} -> ${res.statusCode} ${JSON.stringify(json).slice(0, 300)}`));
+          resolve(json.value !== undefined ? json.value : json);
+        });
+        res.on('error', reject);
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(`WDA ${method} ${path} -> ${res.status} ${JSON.stringify(json).slice(0, 300)}`);
-      return json.value !== undefined ? json.value : json;
-    } finally { clearTimeout(t); }
+      req.on('timeout', () => req.destroy(Object.assign(new Error('timed out'), { code: 'ETIMEDOUT' })));
+      req.on('error', (e) => reject(Object.assign(new Error(`The helper app on the iPhone (WebDriverAgent) is not answering (${e.code || e.message})`), { code: e.code })));
+      if (data) req.write(data);
+      req.end();
+    });
+  }
+
+  async req(method, path, body, timeoutMs = 20000) {
+    try { return await this.once(method, path, body, timeoutMs); } catch (e) {
+      // Safe to try again when nothing can have reached the phone, or the request changes nothing
+      if (e.code === 'ECONNREFUSED' || (method === 'GET' && e.code === 'ECONNRESET')) return this.once(method, path, body, timeoutMs);
+      throw e;
+    }
   }
 
   status() { return this.req('GET', '/status', null, 3000); }
