@@ -60,6 +60,7 @@ async function tunnelAgentRunning() {
 
 module.exports = {
   run,
+  syslog: (udid) => spawn(cfg.bin, ['syslog', `--udid=${udid}`], { stdio: ['ignore', 'pipe', 'pipe'] }),
   tunnelAgentRunning,
   mountImage: (udid) => run(['image', 'auto', `--udid=${udid}`], { timeout: 10 * 60 * 1000 }),
   listDevices,

@@ -1,0 +1,43 @@
+#!/usr/bin/env node
+// Fake Appium for trying mobilefarm's test automation without phones (npm run mock, npm test).
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+
+const args = process.argv.slice(2);
+if (args[0] === '--version') { console.log('2.19.0-mock'); process.exit(0); }
+if (args[0] === 'driver') { console.log(JSON.stringify({ uiautomator2: { version: '4.0.0' }, xcuitest: { version: '9.0.0' } })); process.exit(0); }
+const port = Number(args[args.indexOf('-p') + 1] || 4723);
+const sessions = new Map();
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const EL = 'element-6066-11e4-a52e-4f735466cecf';
+
+http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const send = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ value })); };
+    const u = req.url.replace(/\/$/, '');
+    if (u === '/status') return send(200, { ready: true, message: 'mock appium' });
+    if (u === '/session' && req.method === 'POST') {
+      const caps = JSON.parse(body).capabilities.alwaysMatch;
+      if (caps['appium:failOnPurpose']) return send(500, { error: 'session not created', message: 'Mock Appium was asked to fail', stacktrace: '' });
+      const sessionId = crypto.randomUUID();
+      sessions.set(sessionId, caps);
+      fs.writeFileSync(path.join(os.tmpdir(), 'mobilefarm-mock-appium-last.json'), JSON.stringify(caps));
+      return send(200, { sessionId, capabilities: caps });
+    }
+    const m = /^\/session\/([^/]+)(\/.*)?$/.exec(u);
+    if (!m || !sessions.has(m[1])) return send(404, { error: 'invalid session id', message: 'No such session', stacktrace: '' });
+    const rest = m[2] || '';
+    if (!rest && req.method === 'DELETE') { sessions.delete(m[1]); return send(200, null); }
+    if (rest === '/screenshot') return send(200, PNG);
+    if (rest === '/source') return send(200, '<hierarchy><node text="Sign in"/></hierarchy>');
+    if (rest === '/element') return send(200, { [EL]: 'el-1' });
+    if (rest === '/elements') return send(200, [{ [EL]: 'el-1' }]);
+    if (/\/element\/[^/]+\/text$/.test(rest)) return send(200, 'Sign in');
+    return setTimeout(() => send(200, null), 30); // click, value, actions…
+  });
+}).listen(port, '127.0.0.1');

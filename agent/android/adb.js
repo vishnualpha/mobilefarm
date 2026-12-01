@@ -27,4 +27,6 @@ function spawnShell(serial, cmd) {
   return spawn(cfg.adb, ['-s', serial, 'shell', cmd], { stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-module.exports = { run, shell, list, spawnShell };
+const spawnRaw = (serial, args) => spawn(cfg.adb, ['-s', serial, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+module.exports = { run, shell, list, spawnShell, spawnRaw };

@@ -45,6 +45,22 @@ The theme follows the system setting; the top-bar button overrides it (`data-the
 | Dialog | `<dialog>` | Native element; replaces browser prompts |
 | Toast | `.toast`, `+ .err` | Confirms an action in the same words as the button |
 
+## Screens
+
+| Screen | Layout |
+|---|---|
+| Sign in, first-run setup | One panel centred on the mat |
+| Phones | List on the left; overview of all phones, or one phone on the mat with a details rail |
+| Test runs | Filter bar and a table; rows open a run |
+| One test run | Recording on the mat with transport controls (left); name, result, facts, actions and tabs for commands, device log, screenshots (right) |
+| Apps | Table of uploaded apps with copyable `mf://` references |
+| Automate | Numbered steps (a real sequence) with copyable code |
+| Settings | Side list of sections; tables and short forms |
+
+More components: `.nav` (top-level sections, underline marks the current one), `.page` and `.page-head`, `.table` (+ `.rows-link` for clickable rows), `.tabs`, `.code` (with a copy button), `.steps`, `.empty` (says what to do next), `.side`, `.field-row`, `.check`, `.state` (status light plus words), `.transport`, `.cmds`.
+
+Status lights also cover test results: green passed, red failed / error / timed out, amber running, grey finished or stopped.
+
 ## Rules of thumb
 
 - Names are in the user's words: "phone", "machine", "take", "release". Not "device session", "agent", "acquire".

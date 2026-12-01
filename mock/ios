@@ -25,6 +25,7 @@ else if (cmd === 'list') out({ deviceList: args.includes('--details') ? DEVICES 
 else if (cmd === 'info') out(DEVICES.find((d) => d.Udid === flag('udid')) || {});
 else if (cmd === 'apps') out([{ CFBundleIdentifier: 'com.apple.Preferences', CFBundleDisplayName: 'Settings', CFBundleShortVersionString: '1.0' }, { CFBundleIdentifier: 'com.example.demo', CFBundleDisplayName: 'Demo', CFBundleShortVersionString: '2.3' }]);
 else if (cmd === 'image') out({ msg: 'mounted' });
+else if (cmd === 'syslog') { let n = 0; setInterval(() => console.log(`Dec  1 06:30:00 iPhone SpringBoard[60] <Notice>: mock log line ${++n}`), 300); }
 else if (cmd === 'install') { setTimeout(() => out({ msg: 'installed', path: flag('path') }), 800); }
 else if (cmd === 'runwda') { console.error(JSON.stringify({ msg: 'mock WDA running' })); setInterval(() => {}, 1 << 30); }
 else if (cmd === 'forward') {
@@ -62,6 +63,10 @@ function wda(udid, port) {
       if (u.endsWith('/wda/unlock')) { s.locked = false; writeState(udid, s); return send(null); }
       if (u.endsWith('/wda/apps/launch')) { s.app = j.bundleId; writeState(udid, s); return send(null); }
       if (u.endsWith('/orientation')) { orientation = j.orientation; return send(null); }
+      if (u.startsWith('/source')) return send({ type: 'XCUIElementTypeApplication', name: 'Settings', rect: { x: 0, y: 0, width: W, height: H }, isVisible: true, children: [
+        { type: 'XCUIElementTypeStaticText', label: 'Settings', rect: { x: 20, y: 60, width: 200, height: 40 }, isVisible: true },
+        { type: 'XCUIElementTypeCell', label: 'Wi-Fi', rect: { x: 0, y: 200, width: W, height: 44 }, isVisible: true },
+        { type: 'XCUIElementTypeCell', label: 'Hidden', rect: { x: 0, y: 2000, width: W, height: 44 }, isVisible: false }] });
       if (u === '/screenshot') return send(Buffer.from(frame(udid, 0.5)).toString('base64'));
       return send(null); // settings, pressButton, etc.
     });

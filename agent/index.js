@@ -3,13 +3,13 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const tls = require('tls');
 const WebSocket = require('ws');
 const cfg = require('./config');
 const F = require('../shared/frame');
 const IosDriver = require('./ios/driver');
 const AndroidDriver = require('./android/driver');
-
-const tls = require('tls');
+const Appium = require('./appium');
 
 const normFp = (f) => (f || '').replace(/:/g, '').toUpperCase();
 
@@ -42,6 +42,8 @@ function tlsOptions(url, fingerprint, pinnedPem) {
   };
 }
 
+const w3cError = (message) => JSON.stringify({ value: { error: 'unknown error', message, stacktrace: '' } });
+
 class Agent {
   constructor({ hubUrl = cfg.hubUrl, token = cfg.agentToken, fingerprint = process.env.HUB_FINGERPRINT || '' } = {}) {
     this.hubUrl = hubUrl;
@@ -49,17 +51,23 @@ class Agent {
     this.fingerprint = fingerprint;
     this.drivers = [];
     this.watching = new Set();
+    this.logging = new Map(); // serial -> { buf, timer }
+    this.appium = new Appium();
     this.ws = null;
   }
 
-  start() {
-    if (IosDriver.available()) this.drivers.push(new IosDriver()); else console.log('[agent] iOS: go-ios not found, skipping');
+  async start() {
+    if (IosDriver.available()) this.drivers.push(new IosDriver()); else console.log('[agent] iPhones: go-ios not found, skipping');
     if (AndroidDriver.available()) this.drivers.push(new AndroidDriver()); else console.log('[agent] Android: adb not found, skipping');
     for (const d of this.drivers) {
       d.on('change', () => this.sendDevices());
       d.on('frame', (serial, f) => this.sendFrame(serial, f));
       d.wdaSource = { info: () => this.wdaInfo, fetch: () => this.fetchWda() };
     }
+    const a = await this.appium.detect();
+    console.log(a.available ? `[agent] automated tests: Appium ${a.version}, drivers: ${a.drivers.join(', ') || 'none installed'}`
+      : '[agent] automated tests: off (install Appium to turn on: npm i -g appium && appium driver install uiautomator2)');
+    process.once('exit', () => this.appium.stop());
     this.connect();
   }
 
@@ -68,7 +76,7 @@ class Agent {
     return null;
   }
 
-  list() { return this.drivers.flatMap((d) => d.list()); }
+  list() { return this.drivers.flatMap((d) => d.list()).map((info) => ({ ...info, automation: this.appium.supports(info.platform) })); }
 
   async connect() {
     if (this.hubUrl.startsWith('https') && this.fingerprint && !this.pinned) {
@@ -78,24 +86,26 @@ class Agent {
         return;
       }
     }
-    const wsUrl = `${this.hubUrl.replace(/^http/, 'ws')}/agent`;
-    const ws = new WebSocket(wsUrl, {
+    const ws = new WebSocket(`${this.hubUrl.replace(/^http/, 'ws')}/agent`, {
       headers: { authorization: `Bearer ${this.token}` },
       perMessageDeflate: false,
+      maxPayload: 128 * 1024 * 1024,
       ...tlsOptions(this.hubUrl, this.fingerprint, this.pinned),
     });
     this.ws = ws;
     ws.on('open', () => {
       console.log(`[agent] connected to hub ${this.hubUrl}`);
-      ws.send(JSON.stringify({ t: 'hello', name: cfg.name, os: `${os.platform()} ${os.release()}`, platforms: this.drivers.map((d) => d.constructor.name) }));
+      ws.send(JSON.stringify({ t: 'hello', name: cfg.name, os: `${os.platform()} ${os.release()}`, automation: this.appium.info }));
       this.sendDevices(true);
     });
-    ws.on('message', (raw, isBinary) => { if (!isBinary) this.onMessage(JSON.parse(raw)); });
+    ws.on('message', (raw, isBinary) => { if (!isBinary) this.onMessage(JSON.parse(raw)).catch((e) => console.warn(`[agent] ${e.message}`)); });
     ws.on('close', (code, reason) => {
       if (this.ws !== ws) return;
       this.ws = null;
       this.watching.forEach((s) => { const dev = this.device(s); if (dev) dev.removeWatcher(); });
       this.watching.clear();
+      this.logging.forEach((_, s) => this.setLogging(s, false));
+      this.drivers.forEach((d) => d.devices.forEach((dev) => dev.setAutomation(false)));
       console.warn(`[agent] hub connection closed (${code} ${reason || ''}); reconnecting`);
       setTimeout(() => this.connect(), 3000);
     });
@@ -118,12 +128,36 @@ class Agent {
     ws.send(F.wrap(serial, f), { binary: true });
   }
 
+  // Device log lines are batched so a chatty phone doesn't flood the connection
+  setLogging(serial, on) {
+    const dev = this.device(serial);
+    const cur = this.logging.get(serial);
+    if (cur) { clearInterval(cur.timer); this.logging.delete(serial); if (dev) dev.stopLogs(); }
+    if (!on || !dev) return;
+    const state = { buf: '' };
+    state.timer = setInterval(() => { if (state.buf) { this.send({ t: 'log', serial, data: state.buf.slice(0, 256 * 1024) }); state.buf = ''; } }, 400);
+    this.logging.set(serial, state);
+    dev.startLogs((text) => { if (state.buf.length < 512 * 1024) state.buf += text; });
+  }
+
   // Download the hub's signed WebDriverAgent and unpack it; returns the .app path and a cleanup function
   async fetchWda() {
     const tgz = await this.download('wda', 'wda.tgz');
     const dir = path.dirname(tgz);
     require('child_process').execFileSync('tar', ['-xzf', tgz, '-C', dir]);
     return { app: path.join(dir, this.wdaInfo.appName), cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+  }
+
+  // An app from the hub's library, cached on this machine by id
+  async appFile(app) {
+    const dir = path.join(os.homedir(), '.mobilefarm', 'apps');
+    const dest = path.join(dir, `${app.id}${path.extname(app.fileName).toLowerCase()}`);
+    if (fs.existsSync(dest)) return dest;
+    const tmp = await this.download(`app-${app.id}`, app.fileName);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(tmp, dest);
+    fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
+    return dest;
   }
 
   async onMessage(m) {
@@ -140,24 +174,59 @@ class Agent {
       if (m.t === 'unwatch' && this.watching.has(m.serial)) { this.watching.delete(m.serial); dev.removeWatcher(); }
       return;
     }
+    if (m.t === 'watchlog') { this.setLogging(m.serial, m.on); return; }
+    if (m.t === 'wd') { await this.webdriver(m); return; }
     if (m.t !== 'cmd') return;
     const reply = (x) => this.send({ t: 'res', id: m.id, ...x });
     const dev = this.device(m.serial);
-    if (!dev) return reply({ error: 'Device not on this agent' });
+    if (!dev) { reply({ error: 'That phone is not on this machine any more' }); return; }
     let tmp = null;
     try {
       const args = { ...(m.args || {}) };
-      if (m.cmd === 'install') { tmp = await this.download(args.fileId, args.fileName); args.file = tmp; }
+      if (m.cmd === 'install') {
+        if (String(args.fileId).startsWith('app-')) args.file = await this.appFile({ id: args.fileId.slice(4), fileName: args.fileName });
+        else { tmp = await this.download(args.fileId, args.fileName); args.file = tmp; }
+      }
       const result = await dev.command(m.cmd, args);
       reply({ ok: true, result: result === undefined ? null : result });
     } catch (e) {
       reply({ error: e.message.split('\n')[0] });
     } finally {
-      if (tmp) fs.unlink(tmp, () => {});
+      if (tmp) fs.rmSync(path.dirname(tmp), { recursive: true, force: true });
     }
   }
 
-  // Pull an uploaded app from the hub over the same TLS channel rules
+  // One WebDriver command from the hub, passed to the local Appium server
+  async webdriver(m) {
+    const reply = (status, body) => this.send({ t: 'wdres', id: m.id, status, body });
+    const dev = this.device(m.serial);
+    if (!dev) return reply(500, w3cError('That phone is not on this machine any more'));
+    try {
+      let { body } = m;
+      if (m.newSession) {
+        if (!this.appium.supports(dev.platform)) throw new Error(`Appium ${dev.platform === 'ios' ? 'XCUITest' : 'UiAutomator2'} driver is not installed on ${cfg.name}`);
+        if (dev.state !== 'ready') throw new Error(`The phone is ${dev.state}`);
+        const parsed = JSON.parse(body);
+        const caps = parsed.capabilities.alwaysMatch;
+        caps.platformName = dev.platform === 'ios' ? 'iOS' : 'Android';
+        caps['appium:udid'] = dev.serial;
+        caps['appium:deviceName'] = dev.info.name || dev.serial;
+        if (!caps['appium:automationName']) caps['appium:automationName'] = dev.platform === 'ios' ? 'XCUITest' : 'UiAutomator2';
+        Object.assign(caps, dev.automationCaps());
+        if (m.app) caps['appium:app'] = await this.appFile(m.app);
+        body = JSON.stringify(parsed);
+        dev.setAutomation(true);
+      }
+      const r = await this.appium.request(m.method, m.path, body);
+      if ((m.newSession && r.status >= 400) || m.endSession) dev.setAutomation(false);
+      reply(r.status, r.body);
+    } catch (e) {
+      if (m.newSession || m.endSession) dev.setAutomation(false);
+      reply(500, w3cError(e.message.split('\n')[0]));
+    }
+  }
+
+  // Pull a file from the hub (same TLS rules as the main connection)
   async download(fileId, fileName) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mobilefarm-'));
     const ext = path.extname(fileName || '').toLowerCase() || '.bin';
@@ -166,7 +235,7 @@ class Agent {
     const mod = url.protocol === 'https:' ? require('https') : require('http');
     await new Promise((resolve, reject) => {
       const req = mod.get(url, { headers: { authorization: `Bearer ${this.token}` }, ...tlsOptions(this.hubUrl, this.fingerprint, this.pinned) }, (res) => {
-        if (res.statusCode !== 200) { res.resume(); reject(new Error(`download failed (${res.statusCode})`)); return; }
+        if (res.statusCode !== 200) { res.resume(); reject(new Error(`could not fetch the file from the hub (${res.statusCode})`)); return; }
         const out = fs.createWriteStream(dest, { mode: 0o600 });
         res.pipe(out);
         out.on('finish', resolve);
@@ -177,7 +246,7 @@ class Agent {
     return dest;
   }
 
-  stop() { this.drivers.forEach((d) => d.stop()); if (this.ws) this.ws.close(); }
+  stop() { this.drivers.forEach((d) => d.stop()); this.appium.stop(); if (this.ws) this.ws.close(); }
 }
 
 module.exports = Agent;

@@ -15,6 +15,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const T_KEYCODE = 0;
 const T_TEXT = 1;
 const T_TOUCH = 2;
+const T_RESET_VIDEO = 17; // restarts the encoder, which sends a fresh keyframe
 const ACTION_DOWN = 0;
 const ACTION_UP = 1;
 const ACTION_MOVE = 2;
@@ -165,6 +166,13 @@ class Scrcpy extends EventEmitter {
     const m = Buffer.alloc(5 + t.length);
     m[0] = T_TEXT; m.writeUInt32BE(t.length, 1); t.copy(m, 5);
     this.control.write(m);
+  }
+
+  // Ask for a keyframe now (new viewer or recording). At most once every 2 s.
+  resetVideo() {
+    if (!this.control || process.env.SCRCPY_RESET_VIDEO === '0' || Date.now() - (this.lastReset || 0) < 2000) return;
+    this.lastReset = Date.now();
+    this.control.write(Buffer.from([T_RESET_VIDEO]));
   }
 
   async tap(nx, ny) {

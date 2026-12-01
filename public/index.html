@@ -10,102 +10,27 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="9" height="16" rx="2"/><rect x="12" y="3" width="9" height="16" rx="2" fill="currentColor"/></svg>
-      mobilefarm
-    </div>
-    <div class="topbar-right">
-      <div class="link-state" id="conn"><span class="led led-bad"></span><span>Reconnecting</span></div>
-      <button class="btn btn-quiet btn-icon" id="theme" aria-label="Switch between light and dark"></button>
-      <button class="btn" id="whoami"></button>
-    </div>
-  </header>
+  <div id="root"></div>
 
-  <div class="app">
-    <nav class="rack" aria-label="Phones">
-      <div class="rack-head">
-        <div class="seg" role="group" aria-label="Filter by system" id="filters"></div>
-        <input class="field" id="search" type="search" placeholder="Search phones" aria-label="Search phones">
-      </div>
-      <ul class="slots" id="devices"></ul>
-      <div class="rack-foot" id="hosts"></div>
-    </nav>
-
-    <main>
-      <section class="welcome" id="welcome"></section>
-
-      <section class="bench hidden" id="detail">
-        <div class="mat" id="mat">
-          <div class="rig" id="rig">
-            <div class="phone" id="phone">
-              <canvas class="screen" id="video" tabindex="0" aria-label="Phone screen"></canvas>
-              <div class="overlay" id="overlay"></div>
-              <div class="ripples" id="ripples"></div>
-            </div>
-            <div class="tools" id="tools" role="toolbar" aria-label="Phone buttons"></div>
-          </div>
-          <div class="mat-foot"><span class="pill num" id="stats"></span><span id="hint"></span></div>
-        </div>
-
-        <aside class="rail" aria-label="Phone details">
-          <section>
-            <h1 id="d-name"></h1>
-            <dl class="facts" id="d-facts"></dl>
-          </section>
-          <section class="booking" id="booking"></section>
-          <div id="controls">
-            <section>
-              <h2>Type on the phone</h2>
-              <form class="inline" id="type-form">
-                <input class="field" id="type-input" placeholder="Text to send" autocomplete="off" aria-label="Text to send">
-                <button class="btn">Send</button>
-              </form>
-              <p class="note">Or click the screen and type on your keyboard. Paste works too.</p>
-            </section>
-            <section>
-              <h2>Apps</h2>
-              <div class="inline">
-                <input class="field" id="app-id" list="app-list" aria-label="App to open">
-                <datalist id="app-list"></datalist>
-                <button class="btn" id="launch">Open</button>
-              </div>
-              <div class="inline">
-                <button class="btn btn-block" id="install"></button>
-                <input type="file" id="pkg" hidden>
-              </div>
-              <p class="note" id="progress">Or drop the file on the phone.</p>
-            </section>
-          </div>
-        </aside>
-      </section>
-    </main>
-  </div>
-
-  <dialog id="name-dialog">
-    <form method="dialog">
-      <h2>Your name</h2>
-      <p>Others see it while you hold a phone.</p>
-      <input class="field" id="name-input" maxlength="64" required autocomplete="name" aria-label="Your name">
+  <dialog id="dlg">
+    <form method="dialog" id="dlg-form">
+      <h2 id="dlg-title"></h2>
+      <p id="dlg-text"></p>
+      <div id="dlg-fields" class="fields"></div>
+      <p id="dlg-error" class="form-error" role="alert"></p>
       <div class="actions">
-        <button class="btn" value="cancel" formnovalidate>Cancel</button>
-        <button class="btn btn-primary" value="ok">Save name</button>
+        <button class="btn" type="button" id="dlg-cancel">Cancel</button>
+        <button class="btn btn-primary" value="ok" id="dlg-ok"></button>
       </div>
     </form>
   </dialog>
-
-  <dialog id="confirm-dialog">
-    <form method="dialog">
-      <h2 id="confirm-title"></h2>
-      <p id="confirm-text"></p>
-      <div class="actions">
-        <button class="btn" value="cancel">Cancel</button>
-        <button class="btn btn-danger" value="ok" id="confirm-ok"></button>
-      </div>
-    </form>
-  </dialog>
-
   <div class="toast" id="toast" role="status"></div>
-  <script src="app.js"></script>
+
+  <script src="js/core.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/phones.js"></script>
+  <script src="js/runs.js"></script>
+  <script src="js/pages.js"></script>
+  <script>MF.boot();</script>
 </body>
 </html>

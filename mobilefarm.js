@@ -7,6 +7,7 @@
 //   add-agent <name>      create a token for a new agent machine (shown once)
 //   revoke-agent <name>   revoke an agent's token
 const [cmd = 'start', ...rest] = process.argv.slice(2);
+['SIGINT', 'SIGTERM'].forEach((s) => process.on(s, () => process.exit(0)));
 
 switch (cmd) {
   case 'start': require('./hub').start({ withLocalAgent: true }); break;

@@ -1,7 +1,7 @@
 {
   "name": "mobilefarm",
-  "version": "0.1.0",
-  "description": "Self-hosted real-device cloud for iOS and Android: live control, Appium automation, test history. Open-source BrowserStack/LambdaTest alternative.",
+  "version": "0.2.0",
+  "description": "Self-hosted real-device cloud for iPhones and Android phones: live control, Appium automation with recorded test runs, an MCP interface for AI agents, teams. Open-source BrowserStack alternative.",
   "main": "mobilefarm.js",
   "scripts": {
     "start": "node mobilefarm.js start",
@@ -9,10 +9,11 @@
     "agent": "node mobilefarm.js agent",
     "add-agent": "node mobilefarm.js add-agent",
     "revoke-agent": "node mobilefarm.js revoke-agent",
-    "mock": "SKIP_TUNNEL_CHECK=1 IOS_BIN=./mock/ios SCREEN_HELPER=./mock/ios-screen ADB_BIN=./mock/adb DATA_DIR=./data-mock node mobilefarm.js start",
+    "mock": "SKIP_TUNNEL_CHECK=1 IOS_BIN=./mock/ios SCREEN_HELPER=./mock/ios-screen ADB_BIN=./mock/adb APPIUM_BIN=./mock/appium DATA_DIR=./data-mock node mobilefarm.js start",
     "build:screen": "node scripts/build-screen.js",
     "postinstall": "node scripts/build-screen.js --quiet",
-    "add-wda": "node mobilefarm.js add-wda"
+    "add-wda": "node mobilefarm.js add-wda",
+    "test": "node tests/e2e.js"
   },
   "license": "MIT",
   "dependencies": {

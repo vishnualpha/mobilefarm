@@ -108,6 +108,8 @@ class IosDevice extends EventEmitter {
   constructor(info, slot, driver) {
     super();
     this.driver = driver;
+    this.platform = 'ios';
+    this.automation = false;
     this.udid = info.udid;
     this.serial = info.udid;
     this.short = info.udid.slice(0, 8);
@@ -192,6 +194,7 @@ class IosDevice extends EventEmitter {
       if (this.state !== 'ready') return;
       try {
         await this.wda.status();
+        if (this.automation) { misses = 0; return; } // a test owns the WebDriverAgent session
         const before = JSON.stringify(this.wda.size);
         await this.wda.windowSize();
         if (JSON.stringify(this.wda.size) !== before) this.emit('change');
@@ -217,6 +220,7 @@ class IosDevice extends EventEmitter {
 
   stop() {
     this.stopped = true;
+    this.stopLogs();
     clearInterval(this.watchTimer);
     this.video.stop();
     this.killChildren();
@@ -228,8 +232,43 @@ class IosDevice extends EventEmitter {
     if (!this.watchers) { clearTimeout(this.idle); this.idle = setTimeout(() => !this.watchers && this.video.stop(), 15000); }
   }
 
+  // While Appium drives this phone it owns WebDriverAgent's single session; we stay out of its way
+  automationCaps() { return { 'appium:webDriverAgentUrl': this.wdaUrl }; }
+  setAutomation(on) { this.automation = on; if (!on) this.wda.sessionId = null; }
+
+  startLogs(onText) {
+    this.stopLogs();
+    this.logProc = ios.syslog(this.udid);
+    this.logProc.stdout.on('data', (d) => onText(d.toString()));
+    this.logProc.on('error', () => {});
+  }
+  stopLogs() { if (this.logProc) { this.logProc.kill('SIGTERM'); this.logProc = null; } }
+
+  async readScreen() {
+    const tree = await this.wda.req('GET', '/source?format=json', null, 30000);
+    const { width, height } = this.wda.size;
+    const out = [];
+    const walk = (n) => {
+      if (!n || out.length >= 250) return;
+      const r = n.rect || {};
+      const text = n.label || n.value || n.name;
+      const type = String(n.type || '').replace(/^XCUIElementType/, '');
+      const tappable = /Button|Cell|Link|Switch|TextField|SecureTextField|SearchField|Tab|Icon|Key|MenuItem/.test(type);
+      if (n.isVisible !== false && n.isVisible !== '0' && r.width > 0 && r.height > 0 && (text || tappable) && !['Application', 'Window', 'Other'].includes(type)) {
+        const el = { type, x: +((r.x + r.width / 2) / width).toFixed(3), y: +((r.y + r.height / 2) / height).toFixed(3) };
+        if (text) el.text = String(text).slice(0, 200);
+        if (tappable) el.tappable = true;
+        if (el.x >= 0 && el.x <= 1 && el.y >= 0 && el.y <= 1) out.push(el);
+      }
+      (n.children || []).forEach(walk);
+    };
+    walk(tree);
+    return { app: tree && (tree.name || tree.label), elements: out };
+  }
+
   // ---- commands ----
   async command(cmd, a) {
+    if (this.automation && !['apps', 'install', 'key-frame', 'screenshot'].includes(cmd)) throw new Error('A test is running on this phone');
     if (this.state !== 'ready' && !['apps', 'install'].includes(cmd)) throw new Error(`Device is ${this.state}`);
     const w = this.wda;
     switch (cmd) {
@@ -255,6 +294,7 @@ class IosDevice extends EventEmitter {
         })).filter((x) => x.id);
       }
       case 'install': await ios.install(this.udid, a.file); return null;
+      case 'source': return this.readScreen();
       case 'key-frame': this.video.requestKey(); return null;
       default: throw new Error(`Unknown command ${cmd}`);
     }

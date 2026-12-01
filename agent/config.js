@@ -38,6 +38,14 @@ module.exports = {
     portBase: Number(env.ANDROID_PORT_BASE || 27100),
   },
 
+  // Appium for automated tests (optional): npm i -g appium && appium driver install uiautomator2 xcuitest
+  appium: {
+    enabled: env.APPIUM !== '0',
+    bin: env.APPIUM_BIN || 'appium',
+    url: env.APPIUM_URL || '', // use an Appium server you run yourself
+    port: Number(env.APPIUM_PORT || 47230),
+  },
+
   // Live video for both platforms
   video: {
     enabled: env.SCREEN_VIDEO !== '0',

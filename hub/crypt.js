@@ -47,3 +47,30 @@ function decryptBuffer(src) {
 }
 
 module.exports = { encryptFile, decryptStream, encryptBuffer, decryptBuffer };
+
+// Streaming encryption for data that arrives over time (recordings). Same file layout.
+function encryptWriter(dest) {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', store.dataKey(), iv);
+  const out = fs.createWriteStream(dest, { mode: 0o600 });
+  out.write(Buffer.concat([MAGIC, iv]));
+  let closed = false;
+  return {
+    write: (buf) => { if (!closed) out.write(cipher.update(buf)); },
+    end: () => new Promise((resolve) => {
+      if (closed) return resolve();
+      closed = true;
+      out.write(cipher.final());
+      out.end(cipher.getAuthTag(), resolve);
+    }),
+  };
+}
+
+async function decryptToBuffer(src) {
+  const chunks = [];
+  for await (const c of decryptStream(src)) chunks.push(c);
+  return Buffer.concat(chunks);
+}
+
+module.exports.encryptWriter = encryptWriter;
+module.exports.decryptToBuffer = decryptToBuffer;

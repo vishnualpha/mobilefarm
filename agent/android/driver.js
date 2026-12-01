@@ -19,6 +19,7 @@ class AndroidDevice extends EventEmitter {
     this.watchers = 0;
     this.scrcpy = null;
     this.size = null; // video/touch size in pixels
+    this.platform = 'android';
   }
 
   setState(state, error = null) { this.state = state; this.error = error; this.emit('change'); }
@@ -123,13 +124,29 @@ class AndroidDevice extends EventEmitter {
         return out.split('\n').map((l) => l.replace(/^package:/, '').trim()).filter(Boolean).sort().map((id) => ({ id, name: id }));
       }
       case 'install': await adb.run(['install', '-r', '-g', a.file], { serial: this.serial, timeout: 10 * 60 * 1000 }); return null;
-      case 'key-frame': return null; // scrcpy sends a keyframe every 2 s; the hub caches the latest group
+      case 'source': {
+        const xml = await adb.run(['exec-out', 'uiautomator', 'dump', '/dev/tty'], { serial: this.serial, timeout: 30000 });
+        return readAndroidScreen(xml, this.physical);
+      }
+      case 'key-frame': if (this.scrcpy && this.scrcpy.running) this.scrcpy.resetVideo(); return null;
       default: throw new Error(`Unknown command ${cmd}`);
     }
   }
 
+  automationCaps() { return { 'appium:systemPort': 8200 + this.slot }; }
+  setAutomation() { /* scrcpy and UiAutomator2 run side by side */ }
+
+  startLogs(onText) {
+    this.stopLogs();
+    this.logProc = adb.spawnRaw(this.serial, ['logcat', '-T', '1', '-v', 'time']);
+    this.logProc.stdout.on('data', (d) => onText(d.toString()));
+    this.logProc.on('error', () => {});
+  }
+  stopLogs() { if (this.logProc) { this.logProc.kill('SIGTERM'); this.logProc = null; } }
+
   stop() {
     this.stopped = true;
+    this.stopLogs();
     clearTimeout(this.idle);
     if (this.scrcpy) this.scrcpy.stop();
   }
@@ -149,6 +166,30 @@ class AndroidDevice extends EventEmitter {
       keys: ['back', 'home', 'appSwitch', 'power', 'volumeUp', 'volumeDown'],
     };
   }
+}
+
+// Turn a uiautomator dump into a short list an AI agent (or a person) can act on
+function readAndroidScreen(xml, physical) {
+  const attr = (tag, name) => { const m = new RegExp(` ${name}="([^"]*)"`).exec(tag); return m ? m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)) : ''; };
+  const tags = xml.match(/<node [^>]*>/g) || [];
+  let W = physical && physical.width; let H = physical && physical.height;
+  const box = (t) => { const m = /\[(\d+),(\d+)\]\[(\d+),(\d+)\]/.exec(attr(t, 'bounds')); return m ? m.slice(1).map(Number) : null; };
+  if (tags[0] && box(tags[0])) { const b = box(tags[0]); W = Math.max(W || 0, b[2]); H = Math.max(H || 0, b[3]); }
+  const out = [];
+  for (const t of tags) {
+    const text = attr(t, 'text'); const desc = attr(t, 'content-desc'); const clickable = attr(t, 'clickable') === 'true';
+    const b = box(t);
+    if (!b || (!text && !desc && !clickable) || b[2] <= b[0] || b[3] <= b[1]) continue;
+    const el = { type: attr(t, 'class').split('.').pop(), x: +(((b[0] + b[2]) / 2) / W).toFixed(3), y: +(((b[1] + b[3]) / 2) / H).toFixed(3) };
+    if (text) el.text = text.slice(0, 200);
+    if (desc && desc !== text) el.label = desc.slice(0, 200);
+    const id = attr(t, 'resource-id').split('/').pop(); if (id) el.id = id;
+    if (clickable) el.tappable = true;
+    if (attr(t, 'focused') === 'true') el.focused = true;
+    out.push(el);
+    if (out.length >= 250) break;
+  }
+  return { app: attr(tags[0] || '', 'package'), elements: out };
 }
 
 class AndroidDriver extends EventEmitter {
